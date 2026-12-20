@@ -119,7 +119,7 @@ def test_embedding_edit_gives_positive_kl_and_drift_v1(tiny, corpus, tmp_path, c
         "windows": 5,
         "window": 16,
     }
-    assert data["original"] == "orig" and data["device"] == "cpu" and data["dtype"] == "bfloat16"
+    assert data["original"] == "orig" and data["device"] == "cpu" and data["dtype"] == "float32"
     assert data["edit"] == hashlib.sha256(diff.read_bytes()).hexdigest()
     assert [v["name"] for v in data["variants"]] == ["bf16", "q8_0"]
     for v in data["variants"]:
@@ -146,7 +146,12 @@ def test_bf16_only_has_null_requant_and_q8_only_too(tiny, corpus, tmp_path):
     assert q8["variants"][0] == both["variants"][1]
 
 
-def test_cuda_without_gpu_is_refused_and_writes_nothing(tiny, corpus, tmp_path, capsys):
+def test_cuda_without_gpu_is_refused_and_writes_nothing(
+    tiny, corpus, tmp_path, capsys, monkeypatch
+):
+    from slm_weight_editing import harness
+
+    monkeypatch.setattr(harness, "_cuda_available", lambda: False)
     diff = make_diff(tiny, tmp_path / "d3", None)
     out = tmp_path / "res" / "x.json"
     code = main(
@@ -192,3 +197,99 @@ def test_bad_variants_and_missing_corpus(tiny, tmp_path, capsys):
     assert "--variants 'fp8' refusé" in capsys.readouterr().err
     assert main(base) == 2
     assert "--corpus requis" in capsys.readouterr().err
+
+
+def _oracle(tiny: Path, edited_dir: Path, corpus: Path, window: int, n: int):
+    """Calcul indépendant (numpy, float64) de KL(P_o ‖ P_e), p95 et perplexités."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    ids = AutoTokenizer.from_pretrained(tiny)(corpus.read_text("utf-8"), add_special_tokens=False)
+    ids = ids["input_ids"]
+
+    def logp(path: Path) -> list[np.ndarray]:
+        m = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float32).eval()
+        out = []
+        with torch.no_grad():
+            for w in range(n):
+                x = m(torch.tensor([ids[w * window : (w + 1) * window]])).logits[0, :-1]
+                z = x.double().numpy()
+                z = z - z.max(-1, keepdims=True)
+                out.append(z - np.log(np.exp(z).sum(-1, keepdims=True)))
+        return out
+
+    lo, le = logp(tiny), logp(edited_dir)
+    tgt = [np.array(ids[w * window + 1 : (w + 1) * window]) for w in range(n)]
+
+    def kl(a, b):
+        return np.concatenate([(np.exp(p) * (p - q)).sum(-1) for p, q in zip(a, b, strict=True)])
+
+    def ppl(lp):
+        nll = np.concatenate([-p[np.arange(len(t)), t] for p, t in zip(lp, tgt, strict=True)])
+        return float(np.exp(nll.mean()))
+
+    return kl(lo, le), kl(le, lo), ppl(lo), ppl(le)
+
+
+def test_kl_direction_p95_and_ppl_match_independent_oracle(tiny, corpus, tmp_path):
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    # Sorties piquées (lm_head × 200) : sans cela, la KL d'un modèle aléatoire est presque
+    # symétrique et une inversion du sens passerait inaperçue.
+    peaked = tmp_path / "peaked"
+    shutil.copytree(tiny, peaked)
+    m = AutoModelForCausalLM.from_pretrained(peaked, dtype=torch.bfloat16)
+    with torch.no_grad():
+        m.lm_head.weight.mul_(200)
+    m.save_pretrained(peaked)
+    diff = make_diff(peaked, tmp_path / "d7", {i: 0x4120 for i in range(0, 12, 2)})  # 10.0
+    res = drift.drift(
+        peaked, diff, [str(corpus)], window=16, max_windows=5, variants=["bf16"], device="cpu"
+    )
+    fwd, rev, ppl_o, ppl_e = _oracle(peaked, tmp_path / "d7" / "work", corpus, 16, 5)
+    v = res["variants"][0]
+    assert fwd.mean() > 1e-2  # régime où le float32 ne pèse pas
+    assert v["kl_mean"] == pytest.approx(fwd.mean(), rel=1e-3)
+    assert v["kl_p95"] == pytest.approx(np.percentile(fwd, 95), rel=1e-3)
+    assert v["ppl_original"] == pytest.approx(ppl_o, rel=1e-5)
+    assert v["ppl_edit"] == pytest.approx(ppl_e, rel=1e-5)
+    # Le sens compte : KL(édité ‖ original) s'écarte nettement de la valeur publiée.
+    assert abs(rev.mean() - fwd.mean()) > 0.05 * fwd.mean()
+
+
+def test_q8_variant_is_not_rounded_to_bf16_in_float32(tiny, tmp_path):
+    import torch
+
+    from slm_weight_editing.q8_0 import dequantize_q8_0
+    from slm_weight_editing.report_gguf import quantize_tensor
+
+    diff = make_diff(tiny, tmp_path / "d8", {5: 0x3F80})
+    meta, values = freeze.load_diff(diff)
+    edited, q8 = drift._edited_tensors(meta, values, open_checkpoint(tiny), ["bf16", "q8_0"])
+    after = edited[EMBED][3]
+    expect = dequantize_q8_0(
+        quantize_tensor(open_checkpoint(tmp_path / "d8" / "work")[EMBED], "f32")
+    )
+    f32 = drift.variant_states(edited, q8, {EMBED: torch.float32}, "cpu")
+    got = f32["q8_0"][EMBED].flatten().numpy()
+    assert np.array_equal(got, expect)  # aucune perte : Q8_0 déquantifié tel quel
+    rounded = torch.from_numpy(expect).to(torch.bfloat16).float().numpy()
+    assert not np.array_equal(got, rounded)  # l'ancien chemin (arrondi bf16) donnerait autre chose
+    bf = np.frombuffer(after, np.uint16).astype(np.uint32) << 16
+    assert np.array_equal(
+        f32["bf16"][EMBED].flatten().numpy(), bf.view(np.float32)
+    )  # montée exacte
+    ck = drift.variant_states(edited, q8, {EMBED: torch.bfloat16}, "cpu")
+    assert ck["q8_0"][EMBED].dtype == torch.bfloat16
+
+
+def test_checkpoint_compute_dtype_keeps_bf16(tiny, corpus, tmp_path):
+    diff = make_diff(tiny, tmp_path / "d9", {2: 0x3F80})
+    res = drift.drift(
+        tiny, diff, [str(corpus)], window=16, max_windows=2, device="cpu",
+        compute_dtype="checkpoint",
+    )  # fmt: skip
+    assert res["dtype"] == "bfloat16" and res["variants"][0]["kl_mean"] > 0
+    with pytest.raises(drift.DriftError, match="--compute-dtype"):
+        drift.drift(tiny, diff, [str(corpus)], window=16, device="cpu", compute_dtype="fp8")

@@ -3,7 +3,9 @@
 Mesure faite après le gel, jamais pendant une séance. L'édition est rejouée en mémoire sur
 l'original (aucun checkpoint écrit). Variantes : `bf16` (poids édités tels quels) et `q8_0`
 (tenseurs touchés passés par Q8_0 puis redéquantifiés ; les autres restent en bf16).
-Forward forcé sous `torch.inference_mode()`, dtype du checkpoint, sans conversion implicite.
+Forward forcé sous `torch.inference_mode()`. Calcul en float32 par défaut (montée exacte des
+poids bf16, Q8_0 redéquantifié sans arrondi) ; `--compute-dtype checkpoint` garde le dtype du
+checkpoint (la variante q8_0 y est alors arrondie à ce dtype).
 Contrat de sortie : `slm-weight-editing/drift-v1` (ni texte du corpus, ni chemin absolu).
 """
 
@@ -23,6 +25,7 @@ VARIANTS = ("bf16", "q8_0")
 DEFAULT_WINDOW = 512
 DEFAULT_MAX_WINDOWS = 200
 _TORCH_DTYPES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32"}
+COMPUTE_DTYPES = ("float32", "checkpoint")
 
 
 class DriftError(ValueError):
@@ -98,6 +101,26 @@ def _edited_tensors(
     return edited, q8
 
 
+def variant_states(edited: dict, q8: dict, dtypes: dict, device: str) -> dict[str, dict]:
+    """Tenseurs touchés de chaque variante, au dtype de calcul de chaque paramètre.
+
+    `orig` et `bf16` : octets du checkpoint montés tels quels (exact de bf16 vers float32) ;
+    `q8_0` : valeurs redéquantifiées (float32), arrondies seulement si le calcul est en bf16.
+    """
+    import torch
+
+    states: dict[str, dict] = {"orig": {}, "bf16": {}, "q8_0": {}}
+    for tname, (dtype, shape, before, after) in edited.items():
+        src = getattr(torch, _TORCH_DTYPES[dtype])
+        for key, data in (("orig", before), ("bf16", after)):
+            t = torch.frombuffer(bytearray(data), dtype=src).reshape(shape)
+            states[key][tname] = t.to(device=device, dtype=dtypes[tname])
+        if tname in q8:
+            t = torch.from_numpy(q8[tname]).reshape(shape)
+            states["q8_0"][tname] = t.to(device=device, dtype=dtypes[tname])
+    return states
+
+
 def _kl_rows(lp_p, lp_q):
     """KL(P ‖ Q) par position, en float32, à partir de log-softmax."""
     return (lp_p.exp() * (lp_p - lp_q)).sum(-1)
@@ -112,12 +135,15 @@ def drift(
     max_windows: int = DEFAULT_MAX_WINDOWS,
     variants: list[str] | None = None,
     device: str = "auto",
+    compute_dtype: str = "float32",
 ) -> dict:
     from slm_weight_editing.freeze import DiffError, load_diff
     from slm_weight_editing.harness import HarnessError, resolve_device
     from slm_weight_editing.safetensors_file import SafetensorsError, open_checkpoint
 
     variants = variants or list(VARIANTS)
+    if compute_dtype not in COMPUTE_DTYPES:
+        raise DriftError(f"--compute-dtype {compute_dtype!r} refusé : float32 ou checkpoint")
     if window < 2 or max_windows < 1:
         raise DriftError("--window doit valoir au moins 2 et --max-windows au moins 1")
     original = Path(original)
@@ -135,13 +161,24 @@ def drift(
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     name, raw, text = read_corpus(corpora)
-    tokenizer = AutoTokenizer.from_pretrained(original, local_files_only=True)
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(original, local_files_only=True)
+    except (OSError, ValueError) as exc:
+        raise DriftError(
+            f"tokenizer illisible dans {original.name} ({type(exc).__name__})"
+        ) from exc
     ids = tokenizer(text, add_special_tokens=False)["input_ids"]
     n_windows = min(len(ids) // window, max_windows)
     if n_windows < 1:
         raise DriftError(f"corpus trop court : {len(ids)} tokens pour une fenêtre de {window}")
 
-    model = AutoModelForCausalLM.from_pretrained(original, local_files_only=True, dtype="auto")
+    load_dtype = torch.float32 if compute_dtype == "float32" else "auto"
+    try:
+        model = AutoModelForCausalLM.from_pretrained(
+            original, local_files_only=True, dtype=load_dtype
+        )
+    except (OSError, ValueError) as exc:
+        raise DriftError(f"modèle illisible dans {original.name} ({type(exc).__name__})") from exc
     model.requires_grad_(False)
     model.eval()
     model.to(actual)
@@ -149,24 +186,11 @@ def drift(
     for tname, (dtype, shape, _, _) in edited.items():
         if tname not in state:
             raise DriftError(f"{tname} : absent du modèle chargé (noms différents du checkpoint)")
-        if (
-            str(state[tname].dtype) != f"torch.{_TORCH_DTYPES[dtype]}"
-            or tuple(state[tname].shape) != shape
-        ):
+        want = "float32" if compute_dtype == "float32" else _TORCH_DTYPES[dtype]
+        if str(state[tname].dtype) != f"torch.{want}" or tuple(state[tname].shape) != shape:
             raise DriftError(f"{tname} : dtype ou forme du modèle différents du checkpoint")
 
-    def to_tensor(tname: str, data: bytes):
-        dtype, shape = edited[tname][0], edited[tname][1]
-        t = torch.frombuffer(bytearray(data), dtype=getattr(torch, _TORCH_DTYPES[dtype]))
-        return t.reshape(shape).to(actual)
-
-    states: dict[str, dict] = {"orig": {}, "bf16": {}, "q8_0": {}}
-    for tname, (dtype, _, before, after) in edited.items():
-        states["orig"][tname] = to_tensor(tname, before)
-        states["bf16"][tname] = to_tensor(tname, after)
-        if tname in q8:
-            t = torch.from_numpy(q8[tname]).reshape(edited[tname][1])
-            states["q8_0"][tname] = t.to(getattr(torch, _TORCH_DTYPES[dtype])).to(actual)
+    states = variant_states(edited, q8, {k: state[k].dtype for k in edited}, actual)
 
     def load_state(key: str) -> None:
         for tname, tensor in states[key].items():
@@ -223,7 +247,7 @@ def drift(
         "original": original.name,
         "edit": diff_sha,
         "device": actual,
-        "dtype": str(next(iter(state.values())).dtype).removeprefix("torch."),
+        "dtype": str(next(iter(state.values())).dtype).removeprefix("torch."),  # de calcul
         "variants": out_variants,
         "requant_kl_mean": float(np.concatenate(requant).astype(np.float64).mean())
         if requant
@@ -238,8 +262,9 @@ def render_markdown(result: dict) -> str:
         "",
         f"- Original : {result['original']} ; édition (sha256 du diff) : `{result['edit']}`",
         f"- Corpus : {c['name']} (sha256 `{c['sha256']}`), {c['windows']} fenêtres de "
-        f"{c['window']} tokens ({c['tokens']} tokens)",
-        f"- Appareil : {result['device']}, dtype {result['dtype']}",
+        f"{c['window']} tokens ({c['tokens']} tokens, "
+        f"{c['windows'] * (c['window'] - 1)} positions scorées)",
+        f"- Appareil : {result['device']}, dtype de calcul {result['dtype']}",
         "- KL(original ‖ édité) en nats par token ; perplexité sur les mêmes tokens.",
         "",
         "| Variante | KL moyenne | KL p95 | PPL original | PPL édité | Rapport PPL |",
@@ -289,6 +314,12 @@ def add_parser(sub) -> None:
     )
     p.add_argument("--variants", default="bf16,q8_0", help="bf16, q8_0 ou bf16,q8_0 (défaut)")
     p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    p.add_argument(
+        "--compute-dtype",
+        choices=COMPUTE_DTYPES,
+        default="float32",
+        help="float32 (défaut, Q8_0 sans arrondi ; mémoire doublée) ou dtype du checkpoint",
+    )
     p.add_argument("--out", help="JSON de sortie (défaut models/derive/<sha256 du diff>.json)")
     p.set_defaults(func=run)
 
@@ -305,6 +336,7 @@ def run(args: argparse.Namespace) -> int:
             max_windows=args.max_windows,
             variants=variants,
             device=args.device,
+            compute_dtype=args.compute_dtype,
         )
         out = args.out or f"models/derive/{result['edit'][:12]}.json"
         _warn_not_heldout(corpora)
