@@ -44,9 +44,9 @@ jobs:
         run: |
           fichiers=""
           if [ "$EVENEMENT" = pull_request ]; then
-            fichiers=$(git diff --no-renames --name-only "origin/$BASE...HEAD") || fichiers=""
+            fichiers=$(git -c core.quotePath=false diff --no-renames --name-only "origin/$BASE...HEAD") || fichiers=""
           elif [ "$EVENEMENT" = push ] && [ -n "$AVANT" ] && [ "$AVANT" != 0000000000000000000000000000000000000000 ]; then
-            fichiers=$(git diff --no-renames --name-only "$AVANT" "$GITHUB_SHA") || fichiers=""
+            fichiers=$(git -c core.quotePath=false diff --no-renames --name-only "$AVANT" "$GITHUB_SHA") || fichiers=""
           fi
           code=true
           if [ -n "$fichiers" ]; then
