@@ -193,11 +193,38 @@ _WRITE_VERB = re.compile(
     r"\brm\b|\brmdir\b|\bdel\b|\berase\b|\brd\b|remove-item|\bri\b|\bmv\b|\bmove\b|move-item"
     r"|\bmi\b|\bcp\b|\bcopy\b|copy-item|\bcpi\b|rename-item|\bren\b|\brename\b|\brni\b"
     r"|set-content|\bsc\b|add-content|\bac\b|out-file|clear-content|\bclc\b|new-item|\bni\b"
-    r"|\btee\b|tee-object|\btruncate\b|\btouch\b|\bsed\b[^|;&]*\s-i|\bperl\b[^|;&]*\s-[a-z]*i"
+    r"|\btee\b|tee-object|\btruncate\b|\btouch\b"
     r"|\bdd\b|>|\bunlink\b|\bshred\b|\bchmod\b|\battrib\b|\bicacls\b|\bln\b|mklink|robocopy"
     r"|xcopy|\.write|os\.remove|os\.replace|os\.rename|shutil|rmtree|\.unlink"
     r"|\.rename|\.replace\s*\(|\.touch|write_text|write_bytes|json\.dump\b|\bsave\w*\s*\("
 )
+# `sed -i` et `perl -pi` : testés à part, par tronçon sans `|;&` (`_write_verb`). Dans la regex,
+# `\bsed\b[^|;&]*\s-i` relançait un balayage du tronçon à chaque `sed` : `'sed ' * n` en O(n²).
+_SED = re.compile(r"\bsed\b")
+_SED_INPLACE = re.compile(r"\s-i")
+_PERL = re.compile(r"\bperl\b")
+_PERL_INPLACE = re.compile(r"\s-[a-z]*i")
+
+
+def _write_verb(text: str) -> bool:
+    """Verbe d'écriture dans le texte : `_WRITE_VERB`, `sed ... -i` ou `perl ... -[a-z]*i`.
+
+    Même verdict que l'ancienne alternative de la regex (`sed`, puis `-i` dans le même tronçon ;
+    idem `perl`), en temps linéaire : dans un tronçon sans `|;&`, il suffit du premier `sed` ;
+    toute occurrence suivante voit un suffixe inclus dans le sien.
+    """
+    if _WRITE_VERB.search(text):
+        return True
+    if "sed" not in text and "perl" not in text:
+        return False
+    for chunk in re.split(r"[|;&]", text):
+        for verb, flag in ((_SED, _SED_INPLACE), (_PERL, _PERL_INPLACE)):
+            m = verb.search(chunk)
+            if m and flag.search(chunk, m.end()):
+                return True
+    return False
+
+
 _DELETE_VERB = re.compile(
     r"\brm\b|\brmdir\b|\bdel\b|\berase\b|\brd\b|remove-item|\bri\b|rmtree|shutil|\bmv\b"
     r"|move-item|\bmove\b"
@@ -677,6 +704,9 @@ def _path_binding(line: str) -> str | None:
     return stmt.targets[0].id
 
 
+_WORD = re.compile(r"\w+")
+
+
 def _without_read_lines(text: str, bindings: bool = True) -> str:
     """Code où chaque ligne prouvée en lecture seule ne garde que ce qui n'est pas lu ou affiché.
 
@@ -687,39 +717,65 @@ def _without_read_lines(text: str, bindings: bool = True) -> str:
     appel hors liste) reste comptée, et aucune ligne n'est allégée si le texte accède au nom
     du fichier ouvert (`f.name`), aux noms dynamiquement (`globals()`) ou redéfinit `open`,
     `print` ou `Path`. Un fragment (`Edit`) ne montre pas tout le fichier : `bindings` faux, ses
-    liaisons restent comptées, comme une liaison sans autre emploi dans le texte.
+    liaisons restent comptées, comme une liaison sans autre emploi dans le texte. Un nom lié qui
+    n'est pas entièrement fait de caractères `\\w` (marque combinante : `x` suivi de U+0301)
+    n'est jamais oublié : sa liaison reste comptée. Plus strict que l'ancien balayage par `\\b`
+    (incohérent sur ces caractères), jamais plus laxiste, et en temps linéaire.
     """
     lines = text.split("\n")
     if _NO_EXEMPTION.search(text) or _shadows(text):
         return text
+    writes: dict[int, bool] = {}
+
+    def write_verb(j: int) -> bool:
+        if j not in writes:
+            writes[j] = _write_verb(normalize(lines[j]))
+        return writes[j]
+
     # Seules les lignes qui nomment l'état de séance sont analysées (AST) : une ligne sans nom
     # protégé reste telle quelle, sans effet sur le constat (story 2.9 : temps borné).
     named = [_mentions_protected(normalize(line), False) is not None for line in lines]
     rests = [
-        None if not mention or _WRITE_VERB.search(normalize(line)) else _read_line_rest(line)
-        for line, mention in zip(lines, named, strict=True)
+        None if not mention or write_verb(j) else _read_line_rest(line)
+        for j, (line, mention) in enumerate(zip(lines, named, strict=True))
     ]
     kept = [line if rest is None else rest for line, rest in zip(lines, rests, strict=True)]
+    if not bindings:
+        return "\n".join(kept)
+    # Temps linéaire : `\bN\b` sur une ligne équivaut à « N est un mot `\w+` maximal de la
+    # ligne » quand N n'a que des caractères `\w`. Un index mot → lignes remplace le balayage de
+    # toutes les lignes par liaison ; le verdict « chaque emploi est une lecture » se calcule une
+    # fois par nom (`bad`) et une fois par ligne (`read_words`).
+    index: dict[str, list[int]] | None = None
+    words_of_rest: dict[int, frozenset[str] | None] = {}
+
+    def read_words(j: int) -> frozenset[str] | None:
+        """Mots du reste de la ligne j prouvée en lecture seule ; None si elle ne l'est pas."""
+        if j not in words_of_rest:
+            rest = None if write_verb(j) else _read_line_rest(lines[j], need_read=False)
+            words_of_rest[j] = None if rest is None else frozenset(_WORD.findall(rest))
+        return words_of_rest[j]
+
+    bad: dict[str, set[int]] = {}
     for i, line in enumerate(lines):
-        # Seules les liaisons d'un nom protégé comptent : O(liaisons protégées × lignes).
-        if rests[i] is not None or not bindings or not named[i]:
+        if rests[i] is not None or not named[i]:
             continue
         name = _path_binding(line)
-        if name is None or _WRITE_VERB.search(normalize(line)):
+        if name is None or write_verb(i):
             continue
-        uses = re.compile(rf"\b{re.escape(name)}\b")
-        if not bindings or not any(uses.search(o) for j, o in enumerate(lines) if j != i):
+        if not _WORD.fullmatch(name):  # identifiant hors `\w` : jamais exempté (docstring)
             continue
-        if all(
-            not uses.search(other)
-            or (
-                not _WRITE_VERB.search(normalize(other))
-                and (rest := _read_line_rest(other, need_read=False)) is not None
-                and not uses.search(rest)
-            )
-            for j, other in enumerate(lines)
-            if j != i
-        ):
+        if index is None:
+            index = {}
+            for j, other in enumerate(lines):
+                for word in set(_WORD.findall(other)):
+                    index.setdefault(word, []).append(j)
+        uses = index.get(name, [])
+        if not any(j != i for j in uses):
+            continue
+        if name not in bad:
+            bad[name] = {j for j in uses if (w := read_words(j)) is None or name in w}
+        if bad[name] <= {i}:
             kept[i] = ""
     return "\n".join(kept)
 
@@ -776,7 +832,7 @@ def _check_code(text: str, tool: str, shell: bool) -> list[tuple[str, str]]:
     if reason:
         found.append(("lecture-interdite", reason))
     if shell:
-        if _WRITE_VERB.search(stripped) or _open_writes(text):
+        if _write_verb(stripped) or _open_writes(text):
             target = _mentions_protected(stripped, shell)
             if target:
                 found.append(("etat-seance", f"écriture visant « {target} »"))
@@ -1163,7 +1219,7 @@ _IMPORT_PATH = re.compile(
 _DYNAMIC_EXEC = re.compile(
     r"\bbuiltins\b|\bsys\s*\.\s*modules\b|\b(?:vars|globals|locals)\s*\("
     r"|\.\s*__(?!(?:init|name|doc|version|file|len|class|qualname|module|annotations)__)\w+__"
-    r"|\bgetattr\s*\(\s*[^,()]+,\s*(?![\"'][A-Za-z_]\w*[\"']\s*[,)])"
+    r"|\bgetattr\s*\([^,()]+,\s*(?![\"'][A-Za-z_]\w*[\"']\s*[,)])"
     r"|\b(?:timeit|codeop|pdb|bdb|cProfile|doctest|zipimport|pkgutil|shelve|dill|joblib"
     r"|cloudpickle|read_pickle)\b|\ballow_pickle\s*=\s*True"
     r"|^\s*(?:import|from)\b[^\n#]*\b(?:code|profile|trace|site)\b",
