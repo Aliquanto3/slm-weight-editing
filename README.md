@@ -4,7 +4,7 @@ Corriger les défauts de petits modèles de langage en éditant directement leur
 
 ## État
 
-**Version publiée : [v0.2.0](https://github.com/Aliquanto3/slm-weight-editing/releases/tag/v0.2.0)** (2026-11-06). Le dépôt n'est plus au stade du cadrage : la chaîne original → séance d'édition → diff vérifiable → GGUF Ollama → mesure au banc tourne, et le harnais v2 qui prépare la séance s2 est livré (épic 2 terminé ; dans l'épic 1, seule la campagne du lot 1 au banc reste à faire). Cadrage et décisions dans [`docs/CADRAGE.md`](docs/CADRAGE.md).
+**Version publiée : [v0.3.0](https://github.com/Aliquanto3/slm-weight-editing/releases/tag/v0.3.0)** (2026-12-20). La chaîne original → séance d'édition → diff vérifiable → GGUF Ollama → mesure au banc tourne, le harnais v2 est livré, et la v0.3.0 ajoute les témoins et garde-fous qui doivent précéder la séance s2 (épic 3, pistes 1 à 3 de la [veille du 2026-12-20](docs/veille-concurrence-2026-12-20.md)). Cadrage et décisions dans [`docs/CADRAGE.md`](docs/CADRAGE.md).
 
 ### Ce qui est livré
 
@@ -13,6 +13,7 @@ Corriger les défauts de petits modèles de langage en éditant directement leur
 - **Gel et diff vérifiable** (`session-freeze`, `apply-diff`) avec sha256 avant et après, rejeu bit à bit et journal public.
 - **Protocole de séance** (`session-workspace`, `run-script`, `audit-session`) : espace isolé pour Claude Code, audit de la transcription.
 - **Comparaison de deux éditions** (`compare-edits`) et poste de séance avec GPU (extra `cuda`).
+- **Témoins et garde-fous** (v0.3.0) : édition aléatoire de même norme (`random-control`), test de McNemar apparié question par question (`paired-test`), dérive hors banc en KL et perplexité, en bf16 et après Q8_0 (`drift`), seuils fixés avant s2 (`protocole/garde-fous-s2.json`) et verdict par édition (`verdict` : corrigée, dégâts collatéraux, cassée, inopérante).
 
 ### Résultats sur Qwen3.5-0.8B
 
@@ -28,6 +29,7 @@ La séance s1 est exploratoire : une partie de ses générations a échappé au 
 
 ### Reste à faire
 
+- **Témoins de s1 et du MIT** : générer un témoin aléatoire par édition, les passer au banc avec l'original dans la même campagne, puis rendre leur verdict. Une édition aléatoire de même taille fait déjà gagner 14 points sur MATH-500 chez Grover : le gain de s1 n'est attribuable à sa direction qu'après ce témoin.
 - **Séance s2**, la première qui comptera pour le lot 1 : d'après la release v0.2.0 et la rétro de l'épic 2, elle demande encore un essai à blanc du crochet, le rejeu de l'audit sur la transcription de s1 et la vérification de `probe` en CUDA sur Qwen3.5. Puis la campagne du lot 1 au banc.
 - **Lot 2** : `qwen3.5:2b` et `minicpm5:2b`.
 

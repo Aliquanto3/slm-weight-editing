@@ -43,3 +43,21 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 17:19 · run · décision · plan de l'epic 3 et choix 1 à 5 validés par Anaël (SPEC.md) · —
 - 2026-12-20 17:20 · 3.1 · dev · lancé (worktree slm-wt-3-1, fiche de veille commitée) · 57a5c02
 - 2026-12-20 17:20 · 3.3 · dev · lancé (worktree slm-wt-3-3) · —
+- 2026-12-20 17:38 · run · fusion · PR #45 (état du run, spec, contrats) MERGED · 50cfe92
+- 2026-12-20 17:38 · 3.1 · dev · fini, 15 tests verts, ruff vert ; incident git stash partagé entre worktrees corrigé par l'agent ; échecs locaux de test_session_workspace.py aussi présents sur main (poste, CI verte) · a03f963
+- 2026-12-20 17:38 · 3.1 · second-avis · lancé · a03f963
+- 2026-12-20 17:48 · 3.1 · second-avis · 1 medium, 6 low · a03f963
+- 2026-12-20 17:48 · 3.1 · review · passe 1 : medium et 5 low corrigés, 2 low écartés, aucun Important restant ; PR #46 ouverte · dcf21e3
+- 2026-12-20 17:48 · 3.3 · dev · fini, 7 tests verts ; cause des échecs locaux trouvée : state.json étranger dans %TEMP% (le harnais remonte les dossiers parents) · 38cc2a1
+- 2026-12-20 17:48 · 3.3 · second-avis · 2 medium (q8_0 arrondi en bf16, test cuda sans monkeypatch), 6 low ; revue lancée · 38cc2a1
+- 2026-12-20 17:52 · 3.1 · fusion · PR #46 MERGED après CI verte des trois OS · 0cb4cae
+- 2026-12-20 17:59 · 3.3 · review · passe 1 : 2 medium (calcul float32, test CUDA isolé) et 4 low corrigés, 2 low écartés, aucun Important restant ; rebasée sur main après 3.1, PR #47 ouverte · 4410f99
+- 2026-12-20 17:59 · 3.2 · dev · lancé (worktree slm-wt-3-2, depuis main 0cb4cae) · —
+- 2026-12-20 18:04 · 3.3 · fusion · PR #47 MERGED après CI verte des trois OS · 17dd286
+- 2026-12-20 18:05 · 3.2 · dev · fini, 30 tests verts, ruff vert ; rebasée sur main après 3.3 (conflits additifs README et __init__.py résolus) · 5ca4156
+- 2026-12-20 18:05 · 3.2 · second-avis · lancé · —
+- 2026-12-20 18:17 · 3.2 · second-avis · 2 medium (catégorie d'un seul côté ignorée, pas de test sur les sorties réelles), 4 low · 5ca4156
+- 2026-12-20 18:17 · 3.2 · review · passe 1 : 2 medium et 4 low corrigés, aucun Important restant ; PR #48 ouverte · 52d4e7d
+- 2026-12-20 18:23 · 3.2 · fusion · PR #48 MERGED après CI verte des trois OS · 961d969
+- 2026-12-20 18:23 · run · décision · state.json étranger (tests e2e de hl2-h7) supprimé de %TEMP% sur accord d'Anaël ; durcissement de _is_under_session proposé en tâche à part · —
+- 2026-12-20 18:23 · run · release · version 0.3.0 préparée (PR d'état et de version) · —
