@@ -729,7 +729,8 @@ def test_moved_journal_with_leading_blank_lines_recognised(root, stop_ckpt, tmp_
     shutil.copytree(root / "s1", elsewhere)
     (elsewhere / "state.json").unlink()
     journal = elsewhere / "journal.jsonl"
-    journal.write_bytes(b"\n  \r\n" + journal.read_bytes())
+    # Blancs que `parse_journal` saute aussi (str.strip, splitlines) : \x0c, \x1c, insécable.
+    journal.write_bytes("\n  \r\n\x0c\n\x1c\u00a0\n".encode() + journal.read_bytes())
     with pytest.raises(HarnessError, match="issu d'une séance"):
         open_s(root, elsewhere / "work", sid="s2")
 

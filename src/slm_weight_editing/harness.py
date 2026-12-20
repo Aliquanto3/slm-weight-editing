@@ -411,24 +411,23 @@ _SESSION_PROBE_BYTES = 4 * 1024 * 1024
 _STATE_KEYS = frozenset(f.name for f in dataclasses.fields(SessionState))
 
 
-def _read_head(path: Path, *, first_line: bool = False) -> bytes | None:
-    """Début de `path` (au plus `_SESSION_PROBE_BYTES` octets lus), ou sa première ligne non
-    vide si `first_line` (comme `parse_journal`, qui saute les lignes vides) ; None si illisible."""
+def _read_head(path: Path) -> bytes | None:
+    """Début de `path` (au plus `_SESSION_PROBE_BYTES` octets), None si illisible."""
     try:
         with path.open("rb") as f:
-            if not first_line:
-                return f.read(_SESSION_PROBE_BYTES)
-            left = _SESSION_PROBE_BYTES
-            while left > 0:
-                line = f.readline(left)
-                if not line:
-                    return b""
-                if line.strip():
-                    return line
-                left -= len(line)
-            return b""
+            return f.read(_SESSION_PROBE_BYTES)
     except OSError:  # absent, dossier, illisible
         return None
+
+
+def _first_journal_line(raw: bytes) -> str:
+    """Première ligne non vide, découpée comme dans `parse_journal` (texte, `splitlines`,
+    `str.strip`). Octets invalides remplacés : un préfixe coupé au milieu d'un caractère, ou un
+    fichier étranger, donne au pire une ligne qui ne se décode pas en JSON."""
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        if line.strip():
+            return line
+    return ""
 
 
 def _looks_like_session_dir(d: Path) -> bool:
@@ -446,10 +445,10 @@ def _looks_like_session_dir(d: Path) -> bool:
             state = None
         if isinstance(state, dict) and _STATE_KEYS <= state.keys():
             return True
-    raw = _read_head(d / JOURNAL_FILE, first_line=True)
+    raw = _read_head(d / JOURNAL_FILE)
     if raw is not None:
         try:
-            opened = json.loads(raw.decode("utf-8"))
+            opened = json.loads(_first_journal_line(raw))
         except ValueError, RecursionError:
             opened = None
         if (
