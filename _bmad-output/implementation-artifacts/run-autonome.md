@@ -50,3 +50,4 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 17:48 · 3.1 · review · passe 1 : medium et 5 low corrigés, 2 low écartés, aucun Important restant ; PR #46 ouverte · dcf21e3
 - 2026-12-20 17:48 · 3.3 · dev · fini, 7 tests verts ; cause des échecs locaux trouvée : state.json étranger dans %TEMP% (le harnais remonte les dossiers parents) · 38cc2a1
 - 2026-12-20 17:48 · 3.3 · second-avis · 2 medium (q8_0 arrondi en bf16, test cuda sans monkeypatch), 6 low ; revue lancée · 38cc2a1
+- 2026-12-20 17:52 · 3.1 · fusion · PR #46 MERGED après CI verte des trois OS · 0cb4cae
