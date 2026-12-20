@@ -58,3 +58,6 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 18:05 · 3.2 · second-avis · lancé · —
 - 2026-12-20 18:17 · 3.2 · second-avis · 2 medium (catégorie d'un seul côté ignorée, pas de test sur les sorties réelles), 4 low · 5ca4156
 - 2026-12-20 18:17 · 3.2 · review · passe 1 : 2 medium et 4 low corrigés, aucun Important restant ; PR #48 ouverte · 52d4e7d
+- 2026-12-20 18:23 · 3.2 · fusion · PR #48 MERGED après CI verte des trois OS · 961d969
+- 2026-12-20 18:23 · run · décision · state.json étranger (tests e2e de hl2-h7) supprimé de %TEMP% sur accord d'Anaël ; durcissement de _is_under_session proposé en tâche à part · —
+- 2026-12-20 18:23 · run · release · version 0.3.0 préparée (PR d'état et de version) · —
