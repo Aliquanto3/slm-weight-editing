@@ -2,7 +2,50 @@
 
 Corriger les défauts de petits modèles de langage en éditant directement leurs poids, sans entraînement, avec un LLM éditeur : Claude Opus 5.5 dans Claude Code.
 
-> **État : initialisation.** Aucun modèle édité publié pour l'instant. Cadrage dans [`docs/CADRAGE.md`](docs/CADRAGE.md).
+## État
+
+**Version publiée : [v0.2.0](https://github.com/Aliquanto3/slm-weight-editing/releases/tag/v0.2.0)** (2026-11-06). Le dépôt n'est plus au stade du cadrage : la chaîne original → séance d'édition → diff vérifiable → GGUF Ollama → mesure au banc tourne, et le harnais v2 qui prépare la séance s2 est livré (épic 2 terminé ; dans l'épic 1, seule la campagne du lot 1 au banc reste à faire). Cadrage et décisions dans [`docs/CADRAGE.md`](docs/CADRAGE.md).
+
+### Ce qui est livré
+
+- **Report dans le GGUF Ollama officiel** (`report-gguf`) avec contrôle de fidélité de la requantification Q8_0.
+- **Harnais de séance à budget de lots** (`session-open`, `run-batch`, `session-status`), puis **harnais v2** : sonde sans génération (`probe`), mode de raisonnement journalisé, verrou de séance, `run-script` à ressources bornées, détachement de `lm_head` (`detach-lm-head`).
+- **Gel et diff vérifiable** (`session-freeze`, `apply-diff`) avec sha256 avant et après, rejeu bit à bit et journal public.
+- **Protocole de séance** (`session-workspace`, `run-script`, `audit-session`) : espace isolé pour Claude Code, audit de la transcription.
+- **Comparaison de deux éditions** (`compare-edits`) et poste de séance avec GPU (extra `cuda`).
+
+### Résultats sur Qwen3.5-0.8B
+
+Mesures par [slm-quality-bench](https://github.com/Aliquanto3/slm-quality-bench), face à l'original.
+
+| | Original | Édition du MIT (lot 0) | Séance Claude s1 (exploratoire) |
+|---|---|---|---|
+| Score avec raisonnement | 16,6 % | 32,0 % | 35,5 % |
+| Réponses tronquées avec raisonnement | 72,9 % | 43,2 % | 18,7 % |
+| Score sans raisonnement | 37,2 % | 34,1 % | 36,7 % |
+
+La séance s1 est exploratoire : une partie de ses générations a échappé au budget de lots, ce qui a motivé le harnais v2. Le critère de succès du cadrage (avec raisonnement, dépasser l'original sans raisonnement) est manqué de 1,7 point.
+
+### Reste à faire
+
+- **Séance s2**, la première qui comptera pour le lot 1 : d'après la release v0.2.0 et la rétro de l'épic 2, elle demande encore un essai à blanc du crochet, le rejeu de l'audit sur la transcription de s1 et la vérification de `probe` en CUDA sur Qwen3.5. Puis la campagne du lot 1 au banc.
+- **Lot 2** : `qwen3.5:2b` et `minicpm5:2b`.
+
+### Pistes de lecture, hors périmètre pour l'instant
+
+- **Deletion Tuning** ([arXiv 2611.10866](https://arxiv.org/abs/2611.10866), [code](https://github.com/agentic-learning-ai-lab/deleting-weights)) : post-entraînement qui apprend un masque binaire sur la projection `gate_proj` et met à zéro moins de 0,05 % des poids, pour égaler le fine-tuning complet (RL, SFT, distillation) avec bien moins d'oubli (code sous licence MIT, masques publiés sur Hugging Face). Voisin de ce dépôt par son résultat (quelques poids retirés), il en diffère par la méthode : le masque est appris par entraînement, alors qu'ici un LLM édite sans gradient. Il pourrait servir de point de comparaison, au même titre que l'édition en forme close décrite dans la section « Sources à exploiter » de [`docs/CADRAGE.md`](docs/CADRAGE.md). Rien n'est prototypé ni décidé.
+
+## Démarrer
+
+Prérequis : Python 3.14 ou plus et [uv](https://docs.astral.sh/uv/).
+
+```
+uv sync
+uv run slm-weight-editing --help
+uv run pytest -q --tb=short
+```
+
+Les sections suivantes détaillent chaque commande ; les modèles, séances et sorties vont dans `models/`, ignoré par git.
 
 ## Idée
 
