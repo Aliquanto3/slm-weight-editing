@@ -55,6 +55,11 @@ def _parser() -> argparse.ArgumentParser:
     compare_edits.add_parser(sub)
     paired.add_parser(sub)
     random_control.add_parser(sub)
+
+    from slm_weight_editing import drift
+
+    drift.add_parser(sub)
+
     freeze.add_parser(sub)
     harness.add_parser(sub)
     from slm_weight_editing import (
