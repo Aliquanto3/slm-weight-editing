@@ -11,3 +11,14 @@
   - écartés : tenseur entièrement arrondi (inatteignable en same-support), double arrondi float64 → float32 → bf16 (négligeable pour un témoin).
 - Reste à vérifier lors d'une vraie campagne : `report-gguf --edit-diff` de bout en bout sur un témoin.
 - Constat Important restant : aucun.
+
+## Story 3.3 — dérive hors banc
+
+### Passe 1 (2026-12-20, SHA revu 38cc2a1, CI absente au moment de la revue)
+
+- Second avis (Haiku) : 2 medium, 6 low.
+- Revue (Opus), correctifs dans 80caa47 (4410f99 après rebase) :
+  - medium retenus : variante Q8_0 arrondie en bf16 (calcul en float32 par défaut, `--compute-dtype`), test CUDA dépendant du poste (monkeypatch) ;
+  - low retenus : positions scorées publiées, mémoire documentée, erreurs de chargement en code 2 sans chemin, oracle numpy indépendant qui verrouille le sens de la KL ;
+  - écartés : contrôle `tie_word_embeddings` (limite propre au GGUF, documentée), chemin sur la sortie standard (comme `compare-edits`).
+- Constat Important restant : aucun.
