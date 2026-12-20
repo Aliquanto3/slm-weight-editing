@@ -41,3 +41,5 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 ## Journal
 
 - 2026-12-20 17:19 · run · décision · plan de l'epic 3 et choix 1 à 5 validés par Anaël (SPEC.md) · —
+- 2026-12-20 17:20 · 3.1 · dev · lancé (worktree slm-wt-3-1, fiche de veille commitée) · 57a5c02
+- 2026-12-20 17:20 · 3.3 · dev · lancé (worktree slm-wt-3-3) · —
