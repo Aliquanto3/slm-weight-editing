@@ -133,52 +133,80 @@ def test_same_seed_identical_other_seed_differs(frozen):
     assert (root / "a" / "diff.bin").read_bytes() != (root / "c" / "diff.bin").read_bytes()
 
 
-def test_rank1_is_rank_one_with_same_norm(frozen):
-    root, orig, diff = frozen
-    out = root / "r1"
-    assert (
-        run(
-            "--diff",
-            str(diff),
-            "--original",
-            str(orig),
-            "--seed",
-            "2",
-            "--mode",
-            "rank1",
-            "--out",
-            str(out),
-        )
-        == 0
+def _single(tmp_path, base, new, *, dtype="F32", cap=0.1):
+    """Original et diff source (plafond `cap`, comme le gel) d'un seul tenseur `w`."""
+    orig, work, d = tmp_path / "o", tmp_path / "w", tmp_path / "d"
+    for folder, arr in ((orig, base), (work, new)):
+        folder.mkdir()
+        write_safetensors(folder / "m.safetensors", {"w": arr}, dtype=dtype)
+    entries, packed = _pack_values(
+        compute_tensor_diff(open_checkpoint(orig), open_checkpoint(work))
     )
-    ctl, values = load_diff(out / "diff.json")
+    d.mkdir()
+    (d / "diff.bin").write_bytes(packed)
+    meta = {
+        "format": "slm-weight-editing/edit-diff-v2",
+        "max_changed_share": cap,
+        "values_file": {"name": "diff.bin", "sha256": _sha(packed), "bytes": len(packed)},
+        "tensors": entries,
+        "files_changed": [],
+    }
+    (d / "diff.json").write_text(json.dumps(meta))
+    return orig, d / "diff.json"
+
+
+def test_rank1_is_rank_one_with_same_norm(tmp_path):
+    # Plafond réel du gel (10 %) : éléments touchés groupés dans un bloc de 5 x 6 sur 40 x 40.
+    rng = np.random.default_rng(8)
+    base = rng.normal(size=(40, 40)).astype(np.float32)
+    new = base.copy()
+    new[10:15:2, 7:13] += 0.3
+    new[14, 9] -= 0.2
+    orig, diff = _single(tmp_path, base, new)
+    out = tmp_path / "r1"
+    common = ["--diff", str(diff), "--original", str(orig), "--seed", "2"]
+    assert run(*common, "--mode", "rank1", "--out", str(out)) == 0
+    ctl, _ = load_diff(out / "diff.json")
     assert ctl["control"]["mode"] == "rank1"
-    res = root / "res"
-    assert (
-        slm_weight_editing.main(
-            [
-                "apply-diff",
-                "--diff",
-                str(out / "diff.json"),
-                "--original",
-                str(orig),
-                "--out",
-                str(res),
-            ]
-        )
-        == 0
-    )
-    before, after = open_checkpoint(orig)[F32], open_checkpoint(res)[F32]
+    res = tmp_path / "res"
+    apply = ["apply-diff", "--diff", str(out / "diff.json"), "--original", str(orig)]
+    assert slm_weight_editing.main([*apply, "--out", str(res)]) == 0
+    before, after = open_checkpoint(orig)["w"], open_checkpoint(res)["w"]
     d = (
         np.frombuffer(after.read_bytes(), "<f4").astype(np.float64)
         - np.frombuffer(before.read_bytes(), "<f4").astype(np.float64)
     ).reshape(after.shape)
     rows, cols = np.nonzero(d)
-    block = d[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1]
+    assert (rows.min(), rows.max(), cols.min(), cols.max()) == (10, 14, 7, 12)
+    block = d[10:15, 7:13]
     s = np.linalg.svd(block, compute_uv=False)
     assert s[1] < 1e-6 * s[0]
-    t = next(t for t in ctl["control"]["tensors"] if t["name"] == F32)
+    t = ctl["control"]["tensors"][0]
     assert np.linalg.norm(d) == pytest.approx(t["target_norm"], rel=1e-5)
+
+
+def test_rank1_refuses_block_over_source_cap(tmp_path, capsys):
+    # Deux coins d'une matrice 40 x 40 : bloc englobant de 1 600 éléments, plafond 10 %.
+    base = np.random.default_rng(9).normal(size=(40, 40)).astype(np.float32)
+    new = base.copy()
+    new[0, 0] += 1.0
+    new[39, 39] += 1.0
+    orig, diff = _single(tmp_path, base, new)
+    common = ["--diff", str(diff), "--original", str(orig), "--seed", "1"]
+    assert run(*common, "--mode", "rank1", "--out", str(tmp_path / "c")) == 2
+    assert "plafond 10%" in capsys.readouterr().err
+    assert not (tmp_path / "c").exists()
+    assert run(*common, "--out", str(tmp_path / "s")) == 0  # same-support reste sous le plafond
+
+
+def test_negative_seed_refused(tmp_path):
+    base = np.arange(1, 101, dtype=np.float32).reshape(10, 10)
+    new = base.copy()
+    new[2, 3] += 1
+    orig, diff = _single(tmp_path, base, new)
+    args = ["--diff", str(diff), "--original", str(orig), "--out", str(tmp_path / "c")]
+    assert run(*args, "--seed", "-1") == 2
+    assert not (tmp_path / "c").exists()
 
 
 def test_rank1_refuses_1d(tmp_path):

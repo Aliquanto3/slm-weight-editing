@@ -96,6 +96,20 @@ def test_tracks_are_separate_and_unmatched_units_ignored(tmp_path):
     rc, out = run(tmp_path, write(tmp_path / "a.jsonl", a), write(tmp_path / "b.jsonl", b))
     tracks = {t["track"]: t for t in json.loads(out.read_text())["tracks"]}
     assert tracks["think_on"]["n_units"] == 1 and tracks["think_off"]["success"]["only_b"] == 1
+    assert (tracks["think_on"]["unmatched_a"], tracks["think_on"]["unmatched_b"]) == (1, 1)
+    assert (tracks["think_off"]["unmatched_a"], tracks["think_off"]["unmatched_b"]) == (0, 0)
+    assert "1 chez A seul, 1 chez B seul" in out.with_suffix(".md").read_text(encoding="utf-8")
+
+
+def test_track_without_common_unit(tmp_path):
+    a = [row(H[0], "think_on"), row(H[1], "think_off")]
+    b = [row(H[0], "think_on")]
+    rc, out = run(tmp_path, write(tmp_path / "a.jsonl", a), write(tmp_path / "b.jsonl", b))
+    assert rc == 0
+    off = next(t for t in json.loads(out.read_text())["tracks"] if t["track"] == "think_off")
+    assert off["n_units"] == 0 and off["unmatched_a"] == 1
+    assert off["success"]["n"] == 0 and off["success"]["p_exact"] == 1.0
+    assert off["success"]["rate_a"] is None and off["score"]["n"] == 0
 
 
 def test_set_hash_mismatch_refused(tmp_path, capsys):
@@ -135,6 +149,34 @@ def test_bad_lines_refused(tmp_path):
     del r["track"]
     with pytest.raises(PairedError, match="champs"):
         read_scores(write(tmp_path / "y.jsonl", [r]))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"success": None, "drop": "success"}, "champs"),
+        ({"seed": "1"}, "seed"),
+        ({"seed": 1.5}, "seed"),
+        ({"seed": True}, "seed"),
+        ({"score": True}, "score"),
+    ],
+)
+def test_malformed_fields_exit_2(tmp_path, capsys, change, message):
+    r = row(H[0]) | {k: v for k, v in change.items() if k != "drop"}
+    if "drop" in change:
+        del r[change["drop"]]
+    good = write(tmp_path / "b.jsonl", [row(H[0])])
+    rc, out = run(tmp_path, write(tmp_path / "a.jsonl", [r]), good)
+    assert rc == 2 and not out.exists()
+    assert message in capsys.readouterr().err
+
+
+def test_several_seeds_per_question_refused(tmp_path):
+    p = write(tmp_path / "x.jsonl", [row(H[0], seed=0), row(H[0], seed=1)])
+    with pytest.raises(PairedError, match="plusieurs graines"):
+        read_scores(p)
+    ok = write(tmp_path / "z.jsonl", [row(H[0], seed=0), row(H[0], "think_off", seed=1)])
+    assert len(read_scores(ok)) == 2
 
 
 def test_bootstrap_is_deterministic(tmp_path):

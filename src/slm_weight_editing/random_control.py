@@ -6,7 +6,8 @@ aléatoire mais de même norme L2 que le delta de l'édition (calcul en float64)
 
 - `same-support` (défaut) : mêmes indices que le diff source, delta gaussien remis à la norme ;
 - `rank1` : delta de rang 1 `norme * u vᵀ` sur le bloc (lignes x colonnes) qui englobe les
-  indices touchés d'un tenseur 2-D, u et v unitaires aléatoires.
+  indices touchés d'un tenseur 2-D, u et v unitaires aléatoires ; refusé si ce bloc dépasse le
+  plafond `max_changed_share` du diff source (10 % au gel).
 
 Les valeurs nouvelles sont castées dans le dtype du tenseur (arrondi au plus proche, pair en cas
 d'égalité pour bf16). Un élément dont l'arrondi laisse les octets inchangés sort du diff : leur
@@ -31,6 +32,7 @@ from slm_weight_editing.compare_edits import bytes_to_f64
 from slm_weight_editing.freeze import (
     DIFF_FILE,
     FORMAT,
+    MAX_CHANGED_SHARE,
     VALUES_FILE,
     DiffError,
     _entry_arrays,
@@ -73,9 +75,19 @@ def _unit(rng: np.random.Generator, n: int) -> np.ndarray:
 
 
 def _control_delta(
-    mode: str, entry: dict, idx: np.ndarray, target: float, rng: np.random.Generator
+    mode: str,
+    entry: dict,
+    idx: np.ndarray,
+    target: float,
+    rng: np.random.Generator,
+    cap: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """(indices plats, delta float64) du témoin pour un tenseur."""
+    """(indices plats, delta float64) du témoin pour un tenseur.
+
+    En rank1, le bloc englobant est refusé avant d'être construit s'il dépasse le plafond `cap`
+    (part des éléments du tenseur) du diff source : deux indices aux coins d'une matrice
+    donneraient sinon un témoin dense, que le gel aurait refusé.
+    """
     if mode == "same-support":
         return idx, _unit(rng, len(idx)) * target
     shape = entry["shape"]
@@ -85,6 +97,12 @@ def _control_delta(
         )
     rows, cols = idx // shape[1], idx % shape[1]
     r0, r1, c0, c1 = int(rows.min()), int(rows.max()), int(cols.min()), int(cols.max())
+    size = (r1 - r0 + 1) * (c1 - c0 + 1)
+    if size > cap * entry["numel"]:
+        raise ControlError(
+            f"{entry['name']} : bloc de rang 1 de {size}/{entry['numel']} éléments "
+            f"({size / entry['numel']:.1%}), plafond {cap:.0%} du diff source : témoin refusé"
+        )
     u, v = _unit(rng, r1 - r0 + 1), _unit(rng, c1 - c0 + 1)
     block = target * np.outer(u, v)
     flat = (np.arange(r0, r1 + 1)[:, None] * shape[1] + np.arange(c0, c1 + 1)[None, :]).ravel()
@@ -97,6 +115,8 @@ def build_control(
     """Diff témoin (contenu de diff.json, octets de diff.bin) ; ne touche pas au disque."""
     if mode not in MODES:
         raise ControlError(f"mode {mode!r} inconnu ({', '.join(MODES)})")
+    if type(seed) is not int or seed < 0:
+        raise ControlError(f"graine {seed!r} refusée : entier positif ou nul attendu")
     diff_path = Path(diff_path)
     meta, values = load_diff(diff_path)
     if meta.get("detached_lm_head") is not None or any(e.get("added") for e in meta["tensors"]):
@@ -105,6 +125,9 @@ def build_control(
     if not original.is_dir():
         raise ControlError(f"original introuvable : {original.name}")
     base = open_checkpoint(original)
+    cap = meta.get("max_changed_share")
+    if not isinstance(cap, int | float) or isinstance(cap, bool) or not 0 < cap <= 1:
+        cap = MAX_CHANGED_SHARE
     rng = np.random.default_rng(seed)
     parts, controls = [], []
     for entry in sorted(meta["tensors"], key=lambda e: e["name"]):
@@ -128,7 +151,7 @@ def build_control(
         after_arr[idx] = vals
         after_f64 = bytes_to_f64(after_arr.tobytes(), dtype, shape, name).ravel()
         target = float(np.linalg.norm(after_f64[idx] - before_f64[idx]))
-        cidx, delta = _control_delta(mode, entry, idx, target, rng)
+        cidx, delta = _control_delta(mode, entry, idx, target, rng, cap)
         bits = to_dtype_bits(before_f64[cidx] + delta, dtype)
         base_bits = np.frombuffer(before, u)
         keep = bits != base_bits[cidx]
@@ -136,6 +159,8 @@ def build_control(
         new_arr = base_bits.copy()
         new_arr[cidx] = bits
         new_f64 = bytes_to_f64(new_arr.tobytes(), dtype, shape, name).ravel()
+        if not np.all(np.isfinite(new_f64[cidx])):
+            raise ControlError(f"{name} : valeur non finie après arrondi ; témoin refusé")
         obtained = float(np.linalg.norm(new_f64[cidx] - before_f64[cidx]))
         new_entry = {
             "name": name,

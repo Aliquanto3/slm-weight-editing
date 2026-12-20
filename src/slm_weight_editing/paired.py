@@ -6,6 +6,8 @@ de l'export du banc, ou `qb.grading/1` si elles portent ces mêmes champs). Par 
 McNemar exact bilatéral sur `success` (unités où les deux sont non nuls), McNemar exact sur la
 troncature (`status == "truncated"`, unités où les deux sont notés) et écart moyen de `score`
 (B - A) avec IC 95 % par bootstrap apparié (2 000 tirages, graine 20261220).
+Une seule graine par (question, piste) : plusieurs graines d'une même question ne sont pas
+indépendantes, le fichier est refusé. `unmatched_a` / `unmatched_b` : unités d'un seul côté.
 La sortie (`slm-weight-editing/paired-v1`) ne contient ni empreinte de question ni chemin.
 """
 
@@ -24,7 +26,7 @@ RESAMPLES = 2000
 BOOTSTRAP_SEED = 20261220
 DEFAULT_DIR = "models/comparaisons-appariees"
 _ACCEPTED = ("qb.score/1", "qb.grading/1")
-_REQUIRED = ("question_hash", "track", "seed", "status")
+_REQUIRED = ("question_hash", "track", "seed", "status", "score", "success")
 
 
 class PairedError(ValueError):
@@ -57,6 +59,7 @@ def read_scores(path: str | Path) -> dict[tuple[str, str, int], dict]:
     except OSError as exc:
         raise PairedError(f"{name} : illisible ({type(exc).__name__})") from exc
     out: dict[tuple[str, str, int], dict] = {}
+    seen: set[tuple[str, str]] = set()
     for number, raw in enumerate(text.splitlines(), 1):
         if not raw.strip():
             continue
@@ -71,14 +74,26 @@ def read_scores(path: str | Path) -> dict[tuple[str, str, int], dict]:
                 f"{name} ligne {number} : champs {', '.join(_REQUIRED)} requis "
                 "(export scores/<modèle>.jsonl du banc)"
             )
-        score, success = row.get("score"), row.get("success")
-        if score is not None and not (isinstance(score, int | float) and 0 <= score <= 1):
+        score, success, seed = row["score"], row["success"], row["seed"]
+        if type(seed) is not int or seed < 0:
+            raise PairedError(f"{name} ligne {number} : seed entier positif ou nul attendu")
+        if score is not None and (
+            isinstance(score, bool) or not (isinstance(score, int | float) and 0 <= score <= 1)
+        ):
             raise PairedError(f"{name} ligne {number} : score hors de 0-1")
         if success is not None and not isinstance(success, bool):
             raise PairedError(f"{name} ligne {number} : success ni booléen ni nul")
-        key = (str(row["question_hash"]), str(row["track"]), int(row["seed"]))
+        key = (str(row["question_hash"]), str(row["track"]), seed)
         if key in out:
             raise PairedError(f"{name} ligne {number} : unité en double")
+        if key[:2] in seen:
+            # Plusieurs graines d'une même question ne sont pas indépendantes : McNemar et le
+            # bootstrap les traiteraient comme des unités distinctes (p trop optimiste).
+            raise PairedError(
+                f"{name} ligne {number} : plusieurs graines pour une même question et piste ; "
+                "test apparié limité à une graine par question"
+            )
+        seen.add(key[:2])
         out[key] = row
     if not out:
         raise PairedError(f"{name} : aucune ligne de score")
@@ -143,7 +158,9 @@ def paired_tracks(a: dict, b: dict) -> list[dict]:
     tracks = sorted({k[1] for k in a} | {k[1] for k in b})
     out = []
     for track in tracks:
-        keys = sorted(k for k in a if k[1] == track and k in b)
+        in_a = {k for k in a if k[1] == track}
+        in_b = {k for k in b if k[1] == track}
+        keys = sorted(in_a & in_b)
         ra, rb = [a[k] for k in keys], [b[k] for k in keys]
         succ = [
             (x["success"], y["success"])
@@ -164,6 +181,8 @@ def paired_tracks(a: dict, b: dict) -> list[dict]:
             {
                 "track": track,
                 "n_units": len(keys),
+                "unmatched_a": len(in_a - in_b),
+                "unmatched_b": len(in_b - in_a),
                 "success": _contingency(succ),
                 "truncation": _contingency(trunc),
                 "score": _score_block(score),
@@ -209,7 +228,11 @@ def render_markdown(result: dict) -> str:
         "",
     ]
     for t in result["tracks"]:
-        lines += [f"## Piste {t['track']} ({t['n_units']} unités communes)", ""]
+        lines += [
+            f"## Piste {t['track']} ({t['n_units']} unités communes ; hors appariement : "
+            f"{t['unmatched_a']} chez {la} seul, {t['unmatched_b']} chez {lb} seul)",
+            "",
+        ]
         lines += [
             f"| Mesure | n | les deux | {la} seul | {lb} seul | aucun "
             f"| taux {la} | taux {lb} | p |",
