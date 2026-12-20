@@ -22,3 +22,15 @@
   - low retenus : positions scorées publiées, mémoire documentée, erreurs de chargement en code 2 sans chemin, oracle numpy indépendant qui verrouille le sens de la KL ;
   - écartés : contrôle `tie_word_embeddings` (limite propre au GGUF, documentée), chemin sur la sortie standard (comme `compare-edits`).
 - Constat Important restant : aucun.
+
+## Story 3.2 — garde-fous et verdict
+
+Règles précisées par l'orchestrateur avant le code (cas que SPEC.md laissait ouverts) : dégâts collatéraux dès qu'une limite de dégât est franchie, défaut corrigé ou non ; une édition sans témoin ou sans dérive mesurée ne peut pas être « corrigée » (inopérante, `complete` faux).
+
+### Passe 1 (2026-12-20, SHA revu 5ca4156, CI absente au moment de la revue)
+
+- Second avis (Haiku) : 2 medium, 4 low.
+- Revue (Opus), correctifs dans 52d4e7d :
+  - medium retenus : catégorie présente d'un seul côté ou sans intervalle comptée comme mesure absente (jamais « corrigée ») ; tests de contrat sur les vraies sorties de `compare_summaries`, `paired_tracks` et `drift` ;
+  - low retenus : témoin mal formé en code 2, témoin sans paire compté absent, nom de fichier seul dans les erreurs, source « mixte » signalée, doc de `compare-edits --summary`.
+- Constat Important restant : aucun.

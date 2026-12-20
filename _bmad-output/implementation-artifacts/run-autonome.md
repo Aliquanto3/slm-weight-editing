@@ -56,3 +56,5 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 18:04 · 3.3 · fusion · PR #47 MERGED après CI verte des trois OS · 17dd286
 - 2026-12-20 18:05 · 3.2 · dev · fini, 30 tests verts, ruff vert ; rebasée sur main après 3.3 (conflits additifs README et __init__.py résolus) · 5ca4156
 - 2026-12-20 18:05 · 3.2 · second-avis · lancé · —
+- 2026-12-20 18:17 · 3.2 · second-avis · 2 medium (catégorie d'un seul côté ignorée, pas de test sur les sorties réelles), 4 low · 5ca4156
+- 2026-12-20 18:17 · 3.2 · review · passe 1 : 2 medium et 4 low corrigés, aucun Important restant ; PR #48 ouverte · 52d4e7d
