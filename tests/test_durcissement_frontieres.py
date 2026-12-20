@@ -292,8 +292,9 @@ def test_c7_shadowing_worst_case_is_linear(kind):
     # prenait des dizaines de secondes à 200 ko : les deux seuils l'attrapent.
     limit = 0.5 * (3 if os.environ.get("CI") else 1)
     assert t_large < limit, f"{kind} : {t_large:.3f} s pour 200 ko"
-    # Taille x4 : un parcours linéaire prend ~x4 (mesuré de 3,2 à 4,3), un quadratique ~x16. Le seuil
-    # x8 laisse une marge x2 de chaque côté ; avec x2 et un seuil x3, un macOS chargé échouait (x3,1).
+    # Taille x4 : un parcours linéaire prend ~x4 (mesuré de 3,2 à 4,3), un quadratique ~x16.
+    # Le seuil x8 laisse une marge x2 de chaque côté ; avec x2 et un seuil x3, un macOS chargé
+    # échouait (x3,1).
     assert t_large < 8 * max(t_small, 0.01), f"{kind} : {t_small:.3f} s puis {t_large:.3f} s"
 
 
