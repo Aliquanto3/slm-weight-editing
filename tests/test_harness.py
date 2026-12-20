@@ -675,12 +675,63 @@ def test_foreign_state_files_above_base_ignored(tmp_path, stop_ckpt):
     parent = tmp_path / "temp"
     base = parent / "projet" / "ckpt"
     shutil.copytree(stop_ckpt, base)
-    (parent / "state.json").write_text(json.dumps({"model": "harness-lab-fake", "step": 3}))
+    (parent / "state.json").write_text(
+        json.dumps({"model": "harness-lab-fake", "step": 3}), "utf-8"
+    )
     (parent / "projet" / "state.json").write_text("{tronqué", "utf-8")
     (parent / "journal.jsonl").write_text('{"event": "start"}\n', "utf-8")
     (parent / "projet" / "journal.jsonl").write_bytes(b"\xff\xfe pas du json\n")
     open_s(tmp_path / "sessions", base)
     assert (tmp_path / "sessions" / "s1" / "work").is_dir()
+
+
+@pytest.mark.parametrize(
+    "state, journal",
+    [
+        ("[]", "[]\n"),
+        ("null", "null\n"),
+        ("[" * 100_000, "[" * 100_000 + "\n"),  # trop imbriqué : RecursionError ignorée
+        (None, '{"event": "open", "session_id": "s1"}\n'),  # ligne open incomplète
+        (None, '{"event": "start", "session_id": "s1", "budget": 10, "base_tensors_sha256": {}}\n'),
+    ],
+)
+def test_foreign_or_incomplete_session_files_ignored(tmp_path, state, journal):
+    from slm_weight_editing.harness import _looks_like_session_dir
+
+    if state is not None:
+        (tmp_path / "state.json").write_text(state, "utf-8")
+    (tmp_path / "journal.jsonl").write_text(journal, "utf-8")
+    assert not _looks_like_session_dir(tmp_path)
+
+
+def test_state_with_missing_key_or_files_as_dirs_ignored(root, stop_ckpt, tmp_path):
+    from slm_weight_editing.harness import _looks_like_session_dir
+
+    open_s(root, stop_ckpt)
+    state = json.loads((root / "s1" / "state.json").read_text("utf-8"))
+    partial = tmp_path / "partiel"
+    partial.mkdir()
+    state.pop(next(iter(state)))
+    (partial / "state.json").write_text(json.dumps(state), "utf-8")
+    assert not _looks_like_session_dir(partial)
+    dirs = tmp_path / "dossiers"
+    (dirs / "state.json").mkdir(parents=True)
+    (dirs / "journal.jsonl").mkdir()
+    assert not _looks_like_session_dir(dirs)
+
+
+def test_moved_journal_with_leading_blank_lines_recognised(root, stop_ckpt, tmp_path):
+    """Comme `parse_journal`, la détection saute les lignes vides en tête du journal."""
+    import shutil
+
+    open_s(root, stop_ckpt)
+    elsewhere = tmp_path / "copie"
+    shutil.copytree(root / "s1", elsewhere)
+    (elsewhere / "state.json").unlink()
+    journal = elsewhere / "journal.jsonl"
+    journal.write_bytes(b"\n  \r\n" + journal.read_bytes())
+    with pytest.raises(HarnessError, match="issu d'une séance"):
+        open_s(root, elsewhere / "work", sid="s2")
 
 
 @pytest.mark.parametrize("keep", ["state.json", "journal.jsonl"])

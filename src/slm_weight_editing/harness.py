@@ -412,9 +412,21 @@ _STATE_KEYS = frozenset(f.name for f in dataclasses.fields(SessionState))
 
 
 def _read_head(path: Path, *, first_line: bool = False) -> bytes | None:
+    """Début de `path` (au plus `_SESSION_PROBE_BYTES` octets lus), ou sa première ligne non
+    vide si `first_line` (comme `parse_journal`, qui saute les lignes vides) ; None si illisible."""
     try:
         with path.open("rb") as f:
-            return f.readline(_SESSION_PROBE_BYTES) if first_line else f.read(_SESSION_PROBE_BYTES)
+            if not first_line:
+                return f.read(_SESSION_PROBE_BYTES)
+            left = _SESSION_PROBE_BYTES
+            while left > 0:
+                line = f.readline(left)
+                if not line:
+                    return b""
+                if line.strip():
+                    return line
+                left -= len(line)
+            return b""
     except OSError:  # absent, dossier, illisible
         return None
 
@@ -430,7 +442,7 @@ def _looks_like_session_dir(d: Path) -> bool:
     if raw is not None:
         try:
             state = json.loads(raw.decode("utf-8"))
-        except ValueError:
+        except ValueError, RecursionError:  # illisible, non UTF-8, JSON trop imbriqué
             state = None
         if isinstance(state, dict) and _STATE_KEYS <= state.keys():
             return True
@@ -438,7 +450,7 @@ def _looks_like_session_dir(d: Path) -> bool:
     if raw is not None:
         try:
             opened = json.loads(raw.decode("utf-8"))
-        except ValueError:
+        except ValueError, RecursionError:
             opened = None
         if (
             isinstance(opened, dict)
