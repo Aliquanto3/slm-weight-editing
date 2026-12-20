@@ -1,0 +1,18 @@
+{
+  "schema": "slm-weight-editing/guardrails-v1",
+  "fixed_at": "2026-12-20",
+  "session": "s2",
+  "tracks": {"reasoning": "think_on", "no_reasoning": "think_off"},
+  "variant": "bf16",
+  "defect": {
+    "truncation_drop_min": 0.15,
+    "truncation_change_ci_high_max": 0.0
+  },
+  "control": {"alpha": 0.05},
+  "damage": {"kl_mean_max": 0.03, "ppl_ratio_max": 1.02},
+  "broken": {"score_drop_min": 0.05, "kl_mean_max": 0.3, "ppl_ratio_max": 1.2},
+  "provenance": {
+    "kl_mean_max_damage": "plafond de KL mesuré sur embedding.in (lot 0)",
+    "others": "proposition validée par Anaël le 2026-12-20"
+  }
+}

@@ -60,6 +60,9 @@ def _parser() -> argparse.ArgumentParser:
 
     drift.add_parser(sub)
 
+    from slm_weight_editing import verdict
+
+    verdict.add_parser(sub)
     freeze.add_parser(sub)
     harness.add_parser(sub)
     from slm_weight_editing import (
