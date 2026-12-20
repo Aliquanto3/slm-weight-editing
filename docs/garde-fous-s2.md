@@ -23,7 +23,7 @@ Mesures : `compare-edits` (A = original, B = édité), `paired-test` contre chaq
 3. corrigée : défaut corrigé, chaque témoin battu, aucune limite franchie, et toutes les mesures présentes (au moins un témoin et la dérive) ;
 4. inopérante : aucune limite franchie et le défaut non corrigé ou non attribuable (témoin absent ou non battu, dérive absente) ; dans ce dernier cas `complete` vaut faux et `missing` le dit.
 
-Significativité par catégorie : `reject` du banc (correction de Holm) si `--summary` est fourni, sinon borne haute de l'IC de Newcombe < 0 de `compare-edits`, signalé comme source plus conservatrice. Avec `--summary`, la comparaison du banc se fait contre le meneur, qui peut être l'original ou l'édité : le verdict en déduit le sens. Une catégorie où le meneur n'est aucun des deux retombe sur Newcombe.
+Significativité par catégorie : `reject` du banc (correction de Holm) si `--summary` est fourni, sinon borne haute de l'IC de Newcombe < 0 de `compare-edits`, signalé comme source plus conservatrice. Avec `--summary`, la comparaison du banc se fait contre le meneur, qui peut être l'original ou l'édité : le verdict en déduit le sens. Une catégorie où le meneur n'est aucun des deux retombe sur Newcombe, et `category_source` vaut alors « mixte ».
 
 L'usage pratique (score avec raisonnement de l'édité > score sans raisonnement de l'original) est affiché à part et n'entre pas dans l'étiquette.
 
@@ -34,5 +34,7 @@ uv run slm-weight-editing verdict --compare <compare-edits>.json --control <pair
   [--control <autre-paired>.json] --drift <drift>.json --label s2-claude \
   [--summary <campagne>/summary.json --edit-tag <tag> --original-tag <tag>]
 ```
+
+`compare-edits` doit avoir reçu les scores du banc, l'original en A et l'édité en B (`--edit-a <original> --diff-b <diff.json> --summary <summary.json> --tag-a <original> --tag-b <édité>`, ou deux `--summary`) : sans section `bench`, `verdict` sort en code 2. Une catégorie présente d'un seul côté compte comme mesure absente (`complete` faux, jamais « corrigée »).
 
 Sortie : `models/verdicts/<label>.json` (`slm-weight-editing/verdict-v1`) et `.md`. Code 0 si le verdict est rendu, 2 pour une entrée invalide (schéma inattendu, fichier illisible, tag absent ; rien n'est écrit).

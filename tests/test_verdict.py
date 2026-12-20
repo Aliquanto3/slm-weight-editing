@@ -369,3 +369,128 @@ def test_valeurs_du_json_figees():
     assert g["damage"] == {"kl_mean_max": 0.03, "ppl_ratio_max": 1.02}
     assert g["broken"] == {"score_drop_min": 0.05, "kl_mean_max": 0.3, "ppl_ratio_max": 1.2}
     assert g["control"]["alpha"] == 0.05
+
+
+# --- Mesures absentes et entrées malformées (revue) -------------------------------------
+
+
+def test_categorie_d_un_seul_cote_est_une_mesure_absente(tmp_path):
+    ok = score_row("think_on", "code", 0.5, 0.5, diff=0.0, lo=-0.05, hi=0.05)
+    half = {"track": "think_on", "category": "math", "score": None, "truncation": None}
+    for side in ("A", "B"):
+        _, res = run(tmp_path, compare=compare_json(rows=[ok, half | {"missing": side}]))
+        assert res["label"] == "inoperante" and res["complete"] is False
+        assert "categorie:think_on/math" in res["missing"]
+
+
+def test_categorie_sans_intervalle_est_une_mesure_absente(tmp_path):
+    ok = score_row("think_on", "code", 0.5, 0.5, diff=0.0, lo=-0.05, hi=0.05)
+    bare = {"track": "think_off", "category": "math", "score": None, "missing": None}
+    _, res = run(tmp_path, compare=compare_json(rows=[ok, bare]))
+    assert res["complete"] is False and "categorie:think_off/math" in res["missing"]
+
+
+def test_temoin_sans_paire_est_absent(tmp_path):
+    c = paired_json()
+    c["tracks"][0]["success"] |= {"n": 0}
+    _, res = run(tmp_path, controls=(c,))
+    assert res["label"] == "inoperante" and "temoin:rnd" in res["missing"]
+
+
+@pytest.mark.parametrize("tracks", [["x"], [{"track": "think_on", "success": {"p_exact": 0.0}}]])
+def test_temoin_malforme(tmp_path, tracks):
+    c = paired_json() | {"tracks": tracks}
+    code, res = run(tmp_path, controls=(c,))
+    if tracks == ["x"]:
+        assert code == 2 and res is None
+    else:
+        assert code == 0 and "temoin:rnd" in res["missing"]
+
+
+def test_meneur_tiers_source_mixte(tmp_path):
+    _, res = run_summary(
+        tmp_path, summary("autre", "orig", 0.1, True, models=["autre", "orig", "edit"])
+    )
+    assert res["category_source"].startswith("mixte")
+    assert crit(res, "degat_categories")["source"] == "newcombe"
+
+
+# --- Contrat : sorties réelles de compare-edits et de paired-test -----------------------
+
+
+def _summary_two_models(path, orig, edit):
+    """summary.json qb.report/1 : (moyenne, ic bas, ic haut, tronqués) par modèle."""
+    tracks = {}
+    for (track, usage), (o, e) in {k: (orig[k], edit[k]) for k in orig}.items():
+        scope = {
+            "usage": None if usage == "global" else usage,
+            "leader": "orig",
+            "models": [
+                {"model": "orig", "mean": o[0], "ci_low": o[1], "ci_high": o[2]}
+                | {"graded": 100, "truncated": o[3]},
+                {"model": "edit", "mean": e[0], "ci_low": e[1], "ci_high": e[2]}
+                | {"graded": 100, "truncated": e[3]},
+            ],
+            "comparisons": [],
+        }
+        tracks.setdefault(track, []).append(scope)
+    data = {
+        "schema": "qb.report/1",
+        "tracks": [{"track": t, "scopes": s} for t, s in tracks.items()],
+    }
+    return dump(path, data)
+
+
+def _real_compare(tmp_path, edit_math=(0.50, 0.45, 0.55, 0)):
+    from slm_weight_editing.compare_edits import compare_summaries, read_summary
+
+    orig = {
+        ("think_on", "global"): (0.50, 0.45, 0.55, 40),
+        ("think_off", "global"): (0.60, 0.55, 0.65, 0),
+        ("think_on", "math"): (0.50, 0.45, 0.55, 0),
+    }
+    edit = {
+        ("think_on", "global"): (0.55, 0.50, 0.60, 5),
+        ("think_off", "global"): (0.60, 0.55, 0.65, 0),
+        ("think_on", "math"): edit_math,
+    }
+    s = _summary_two_models(tmp_path / "summary.json", orig, edit)
+    bench = compare_summaries(read_summary(s, "orig"), read_summary(s, "edit"))
+    return {"labels": {"a": "orig", "b": "edit"}, "weights": {}, "bench": bench}
+
+
+def _real_paired(better: bool):
+    from slm_weight_editing.paired import paired_tracks
+
+    a, b = {}, {}
+    for i in range(30):
+        ok_ctl, ok_edit = (i < 3, i < 25) if better else (i < 25, i < 3)
+        for d, ok in ((a, ok_ctl), (b, ok_edit)):
+            d[(f"q{i}", "think_on", 0)] = {
+                "status": "ok",
+                "score": float(ok),
+                "success": ok,
+            }
+    tracks = paired_tracks(a, b)
+    return {
+        "schema": "slm-weight-editing/paired-v1",
+        "label_a": "rnd",
+        "label_b": "edit",
+        "tracks": tracks,
+    }
+
+
+def test_contrat_sorties_reelles_corrigee(tmp_path):
+    _, res = run(tmp_path, compare=_real_compare(tmp_path), controls=(_real_paired(True),))
+    assert res["label"] == "corrigee" and res["complete"] is True
+    assert crit(res, "defaut_tronque")["value"] == pytest.approx(0.35)
+
+
+def test_contrat_sens_ab_temoin_et_categorie(tmp_path):
+    # Témoin meilleur que l'édité : sens A/B de paired-v1 verrouillé.
+    _, res = run(tmp_path, compare=_real_compare(tmp_path), controls=(_real_paired(False),))
+    assert res["label"] == "inoperante" and crit(res, "temoin:rnd")["result"] == "fail"
+    # Catégorie en net recul chez l'édité (B) : sens A/B de compare-edits verrouillé.
+    cmp = _real_compare(tmp_path, edit_math=(0.20, 0.15, 0.25, 0))
+    _, res = run(tmp_path, compare=cmp, controls=(_real_paired(True),))
+    assert crit(res, "degat_categories")["detail"]["categories_en_recul"] == ["think_on/math"]

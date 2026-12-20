@@ -293,3 +293,14 @@ def test_checkpoint_compute_dtype_keeps_bf16(tiny, corpus, tmp_path):
     assert res["dtype"] == "bfloat16" and res["variants"][0]["kl_mean"] > 0
     with pytest.raises(drift.DriftError, match="--compute-dtype"):
         drift.drift(tiny, diff, [str(corpus)], window=16, device="cpu", compute_dtype="fp8")
+
+
+def test_contract_drift_output_feeds_verdict(tiny, corpus, tmp_path):
+    """Sortie réelle de drift lue par verdict : nom de variante et champs kl_mean/ppl_ratio."""
+    from slm_weight_editing.verdict import DRIFT_SCHEMA, _drift_variant
+
+    diff = make_diff(tiny, tmp_path, {5: 0x3F80})
+    res = drift.drift(tiny, diff, [str(corpus)], window=16, device="cpu")
+    assert res["schema"] == DRIFT_SCHEMA
+    var = _drift_variant(json.loads(json.dumps(res)), "bf16")
+    assert var is not None and var["kl_mean"] > 0 and var["ppl_ratio"] > 0

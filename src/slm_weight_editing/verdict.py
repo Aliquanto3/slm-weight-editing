@@ -96,17 +96,21 @@ def keys_numeric() -> list[tuple[str, ...]]:
 # --- Lecture des mesures ------------------------------------------------------------------------
 
 
-def _bench_rows(compare: dict) -> dict[tuple[str, str], dict]:
+def _bench_rows(compare: dict) -> tuple[dict[tuple[str, str], dict], set[tuple[str, str]]]:
+    """Lignes mesurées des deux côtés, et clés présentes d'un seul côté (`missing` non nul)."""
     bench = compare.get("bench")
     if not isinstance(bench, list):
         raise VerdictError("compare-edits : section bench absente (fournir des summary.json)")
-    rows = {}
+    rows, absent = {}, set()
     for r in bench:
         if not isinstance(r, dict) or "track" not in r or "category" not in r:
             raise VerdictError("compare-edits : ligne bench invalide")
+        key = (str(r["track"]), str(r["category"]))
         if r.get("missing") is None:
-            rows[(str(r["track"]), str(r["category"]))] = r
-    return rows
+            rows[key] = r
+        else:
+            absent.add(key)
+    return rows, absent
 
 
 def _summary_evidence(path: str | Path, edit_tag: str, original_tag: str) -> dict:
@@ -198,7 +202,7 @@ def evaluate(
     label: str,
 ) -> dict:
     t_on, t_off = guard["tracks"]["reasoning"], guard["tracks"]["no_reasoning"]
-    rows = _bench_rows(compare)
+    rows, absent = _bench_rows(compare)
     bench = _Bench(rows, evidence)
     crit: list[dict] = []
 
@@ -233,10 +237,16 @@ def evaluate(
         name = f"temoin:{c['label_a']}"
         track = next((t for t in c["tracks"] if t.get("track") == t_on), None)
         succ = (track or {}).get("success")
-        if not isinstance(succ, dict) or _num(succ.get("p_exact")) is None:
+        if (
+            not isinstance(succ, dict)
+            or _num(succ.get("p_exact")) is None
+            or _num(succ.get("only_a")) is None
+            or _num(succ.get("only_b")) is None
+            or succ.get("n") == 0  # aucune paire : pas de mesure
+        ):
             crit.append(_crit(name, "control", None, alpha, "missing", "paired"))
             continue
-        beaten = succ["p_exact"] < alpha and succ.get("only_b", 0) > succ.get("only_a", 0)
+        beaten = succ["p_exact"] < alpha and succ["only_b"] > succ["only_a"]
         crit.append(
             _crit(
                 name,
@@ -268,11 +278,12 @@ def evaluate(
         )
 
     # Dégâts : catégories en recul significatif, sur l'une ou l'autre piste.
-    cats = sorted({k for k in rows if k[1] != "global"})
-    bad, sources = [], set()
+    cats = sorted({k for k in (*rows, *absent) if k[1] != "global"})
+    bad, sources, unmeasured = [], set(), []
     for key in cats:
         r = bench.score_change(*key)
-        if r is None:
+        if r is None:  # catégorie d'un seul côté ou sans intervalle : mesure absente
+            unmeasured.append(key)
             continue
         sources.add(r[2])
         if r[1]:
@@ -291,6 +302,10 @@ def evaluate(
                 src,
                 {"categories_en_recul": bad},
             )
+        )
+    for key in unmeasured:
+        crit.append(
+            _crit(f"categorie:{key[0]}/{key[1]}", "damage", None, 0, "missing", "bench_holm")
         )
 
     # Cassée : score global en baisse de plus de score_drop_min et significative.
@@ -354,10 +369,18 @@ def evaluate(
             "session": guard.get("session"),
             "fixed_at": guard.get("fixed_at"),
         },
-        "category_source": (
-            "bench_holm" if evidence else "newcombe (plus conservateur : modèles indépendants)"
-        ),
+        "category_source": _category_source(crit, evidence),
     }
+
+
+def _category_source(crit: list[dict], evidence: dict | None) -> str:
+    newcombe = "newcombe (plus conservateur : modèles indépendants)"
+    if evidence is None:  # pas de --summary
+        return newcombe
+    if any(c["source"] == "newcombe" and c["role"] != "defect" for c in crit):
+        # Meneur du banc ni l'original ni l'édité sur au moins une ligne : repli sur Newcombe.
+        return "mixte : bench_holm, " + newcombe + " là où le meneur est un autre modèle"
+    return "bench_holm"
 
 
 def _practical_use(rows: dict, t_on: str, t_off: str) -> dict:
@@ -435,7 +458,11 @@ def build(args: argparse.Namespace) -> dict:
         c = _load(path, "témoin")
         if c.get("schema") != PAIRED_SCHEMA:
             raise VerdictError(f"témoin {Path(path).name} : schéma {PAIRED_SCHEMA} attendu")
-        if not isinstance(c.get("tracks"), list) or not isinstance(c.get("label_a"), str):
+        if (
+            not isinstance(c.get("tracks"), list)
+            or not all(isinstance(t, dict) for t in c["tracks"])
+            or not isinstance(c.get("label_a"), str)
+        ):
             raise VerdictError(f"témoin {Path(path).name} : champs tracks/label_a invalides")
         controls.append(c)
     drift = None
@@ -478,7 +505,8 @@ def run(args: argparse.Namespace) -> int:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 2
     except OSError as exc:
-        print(f"Erreur : {exc}", file=sys.stderr)
+        where = Path(exc.filename).name if exc.filename else ""
+        print(f"Erreur d'écriture {where} ({type(exc).__name__})", file=sys.stderr)
         return 1
     print(
         f"Verdict : {_LABEL_FR[result['label']]}" + ("" if result["complete"] else " (incomplet)")
