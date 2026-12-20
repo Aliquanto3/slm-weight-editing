@@ -844,8 +844,19 @@ def decode_escapes(text: str) -> str:
 
 
 def _variants(text: str) -> list[str]:
+    """Formes du texte à auditer : brute, échappements décodés, puis leur forme NFKC.
+
+    Python normalise les identifiants en NFKC (PEP 3131) : l'audit voit donc aussi cette forme.
+    Les variantes existantes gardent leur ordre en tête ; une forme déjà présente n'est pas reprise.
+    """
     decoded = decode_escapes(text)
-    return [text] if decoded == text else [text, decoded]
+    base = [text] if decoded == text else [text, decoded]
+    out = list(base)
+    for variant in base:
+        normalized = unicodedata.normalize("NFKC", variant)
+        if normalized not in out:
+            out.append(normalized)
+    return out
 
 
 def _unique(found: list[tuple[str, str]]) -> list[tuple[str, str]]:
