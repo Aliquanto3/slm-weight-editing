@@ -15,7 +15,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # CI allégée (2026-12-20) : une PR ou un push dont tous les fichiers sont « sans code » (SANS_CODE,
+  # hors EXCEPTIONS) saute la suite complète. Au moindre doute (lancement manuel,
+  # nouvelle branche, historique introuvable, liste vide), tout tourne. Un fichier de code, de
+  # configuration ou de workflow touché : tout tourne, comme avant.
+  changements:
+    name: Fichiers touchés
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.tri.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Trier les fichiers modifiés
+        id: tri
+        shell: bash
+        env:
+          EVENEMENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          AVANT: ${{ github.event.before }}
+          # Expressions régulières étendues, appliquées au chemin de chaque fichier modifié.
+          SANS_CODE: '^(_bmad-output/|docs/|[^/]+\.md$)'
+          EXCEPTIONS: '^(AGENTS|CLAUDE)\.md$|^_bmad-output/specs/spec-slm-weight-editing/reference-mit\.md$|\.(py|pyi|ts|tsx|js|mjs|cjs|ps1|psm1|sh|bat|cmd)$'
+        run: |
+          fichiers=""
+          if [ "$EVENEMENT" = pull_request ]; then
+            fichiers=$(git diff --no-renames --name-only "origin/$BASE...HEAD") || fichiers=""
+          elif [ "$EVENEMENT" = push ] && [ -n "$AVANT" ] && [ "$AVANT" != 0000000000000000000000000000000000000000 ]; then
+            fichiers=$(git diff --no-renames --name-only "$AVANT" "$GITHUB_SHA") || fichiers=""
+          fi
+          code=true
+          if [ -n "$fichiers" ]; then
+            printf '%s\n' "$fichiers"
+            code=$(printf '%s\n' "$fichiers" | awk '$0 !~ ENVIRON["SANS_CODE"] || (ENVIRON["EXCEPTIONS"] != "" && $0 ~ ENVIRON["EXCEPTIONS"]) { c = 1 } END { print (c ? "true" : "false") }')
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   lint:
+    needs: changements
+    if: ${{ !cancelled() && (needs.changements.result != 'success' || needs.changements.outputs.code != 'false') }}
     name: Qualité du code (ruff)
     runs-on: ubuntu-latest
     steps:
@@ -28,7 +70,12 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
+  # Checks requis par la protection de main : un job en matrice sauté en entier publierait un nom
+  # non développé (« Tests (${{ matrix.os }}) ») et la PR attendrait. Le job tourne donc toujours
+  # et ce sont ses étapes qui sautent quand la PR est sans code.
   tests:
+    needs: changements
+    if: ${{ !cancelled() }}
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -38,9 +85,13 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
+        if: needs.changements.result != 'success' || needs.changements.outputs.code != 'false'
       - uses: astral-sh/setup-uv@v10.3.3
+        if: needs.changements.result != 'success' || needs.changements.outputs.code != 'false'
         with:
           enable-cache: true
       - run: uv sync --locked
+        if: needs.changements.result != 'success' || needs.changements.outputs.code != 'false'
       # Tenseurs synthétiques seulement : ni modèle réel ni téléchargement (AGENTS.md).
       - run: uv run pytest
+        if: needs.changements.result != 'success' || needs.changements.outputs.code != 'false'
