@@ -668,6 +668,39 @@ def test_base_checkpoint_from_a_session_refused(root, stop_ckpt, tmp_path):
     assert not (root / "s2").exists() and not (root / "s3").exists()
 
 
+def test_foreign_state_files_above_base_ignored(tmp_path, stop_ckpt):
+    """Un state.json ou journal.jsonl étranger (autre outil, %TEMP%) n'est pas une séance."""
+    import shutil
+
+    parent = tmp_path / "temp"
+    base = parent / "projet" / "ckpt"
+    shutil.copytree(stop_ckpt, base)
+    (parent / "state.json").write_text(json.dumps({"model": "harness-lab-fake", "step": 3}))
+    (parent / "projet" / "state.json").write_text("{tronqué", "utf-8")
+    (parent / "journal.jsonl").write_text('{"event": "start"}\n', "utf-8")
+    (parent / "projet" / "journal.jsonl").write_bytes(b"\xff\xfe pas du json\n")
+    open_s(tmp_path / "sessions", base)
+    assert (tmp_path / "sessions" / "s1" / "work").is_dir()
+
+
+@pytest.mark.parametrize("keep", ["state.json", "journal.jsonl"])
+def test_moved_session_recognised_by_state_or_journal_alone(root, stop_ckpt, tmp_path, keep):
+    import shutil
+
+    open_s(root, stop_ckpt)
+    elsewhere = tmp_path / "copie"
+    shutil.copytree(root / "s1", elsewhere)
+    other = {"state.json", "journal.jsonl"} - {keep}
+    (elsewhere / other.pop()).unlink()
+    # Valeurs retouchées à la main : la séance reste reconnue par ses clés.
+    if keep == "state.json":
+        state = json.loads((elsewhere / keep).read_text("utf-8"))
+        state["budget"] = "beaucoup"
+        (elsewhere / keep).write_text(json.dumps(state), "utf-8")
+    with pytest.raises(HarnessError, match="issu d'une séance"):
+        open_s(root, elsewhere / "work", sid="s2")
+
+
 def test_deleted_session_id_cannot_be_reopened(root, stop_ckpt, train_file):
     import shutil
 
