@@ -404,14 +404,71 @@ def _registered_ids(sessions_root: Path) -> set[str]:
     }
 
 
+# Taille lue au plus pour reconnaître un dossier de séance : `state.json` fait quelques
+# centaines d'octets, la ligne `open` quelques Kio (empreintes des tenseurs) ; au-delà, on lit
+# un préfixe, qui ne se décode pas en JSON si le fichier est étranger.
+_SESSION_PROBE_BYTES = 4 * 1024 * 1024
+_STATE_KEYS = frozenset(f.name for f in dataclasses.fields(SessionState))
+
+
+def _read_head(path: Path) -> bytes | None:
+    """Début de `path` (au plus `_SESSION_PROBE_BYTES` octets), None si illisible."""
+    try:
+        with path.open("rb") as f:
+            return f.read(_SESSION_PROBE_BYTES)
+    except OSError:  # absent, dossier, illisible
+        return None
+
+
+def _first_journal_line(raw: bytes) -> str:
+    """Première ligne non vide, découpée comme dans `parse_journal` (texte, `splitlines`,
+    `str.strip`). Octets invalides remplacés : un préfixe coupé au milieu d'un caractère, ou un
+    fichier étranger, donne au pire une ligne qui ne se décode pas en JSON."""
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        if line.strip():
+            return line
+    return ""
+
+
+def _looks_like_session_dir(d: Path) -> bool:
+    """`d` porte-t-il un état ou un journal écrit par `open_session` ?
+
+    Reconnu sur les clés (pas sur les valeurs) : un état retouché à la main reste reconnu.
+    Un `state.json` ou un `journal.jsonl` étranger (autre outil, autre projet) ou illisible
+    est ignoré.
+    """
+    raw = _read_head(d / STATE_FILE)
+    if raw is not None:
+        try:
+            state = json.loads(raw.decode("utf-8"))
+        except ValueError, RecursionError:  # illisible, non UTF-8, JSON trop imbriqué
+            state = None
+        if isinstance(state, dict) and _STATE_KEYS <= state.keys():
+            return True
+    raw = _read_head(d / JOURNAL_FILE)
+    if raw is not None:
+        try:
+            opened = json.loads(_first_journal_line(raw))
+        except ValueError, RecursionError:
+            opened = None
+        if (
+            isinstance(opened, dict)
+            and opened.get("event") == "open"
+            and {"session_id", "budget", "base_tensors_sha256"} <= opened.keys()
+        ):
+            return True
+    return False
+
+
 def _is_under_session(base: Path, sessions_root: Path) -> bool:
-    """Vrai si `base` est sous le dossier des séances ou dans un dossier de séance quelconque."""
+    """Vrai si `base` est sous le dossier des séances ou dans un dossier de séance quelconque.
+
+    Un dossier de séance déplacé hors de la racine reste reconnu par son état ou son journal.
+    """
     roots = {sessions_root.resolve(), Path(DEFAULT_SESSIONS_ROOT).resolve()}
     if any(base == r or r in base.parents for r in roots):
         return True
-    return any(
-        (d / STATE_FILE).exists() or (d / JOURNAL_FILE).exists() for d in (base, *base.parents)
-    )
+    return any(_looks_like_session_dir(d) for d in (base, *base.parents))
 
 
 def open_session(
