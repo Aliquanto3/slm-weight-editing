@@ -43,3 +43,6 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 17:19 · run · décision · plan de l'epic 3 et choix 1 à 5 validés par Anaël (SPEC.md) · —
 - 2026-12-20 17:20 · 3.1 · dev · lancé (worktree slm-wt-3-1, fiche de veille commitée) · 57a5c02
 - 2026-12-20 17:20 · 3.3 · dev · lancé (worktree slm-wt-3-3) · —
+- 2026-12-20 17:38 · run · fusion · PR #45 (état du run, spec, contrats) MERGED · 50cfe92
+- 2026-12-20 17:38 · 3.1 · dev · fini, 15 tests verts, ruff vert ; incident git stash partagé entre worktrees corrigé par l'agent ; échecs locaux de test_session_workspace.py aussi présents sur main (poste, CI verte) · a03f963
+- 2026-12-20 17:38 · 3.1 · second-avis · lancé · a03f963
