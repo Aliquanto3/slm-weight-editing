@@ -50,9 +50,11 @@ def _parser() -> argparse.ArgumentParser:
         default="f32",
         help="passage bf16 -> fXX avant Q8_0 (défaut f32, comme llama.cpp)",
     )
-    from slm_weight_editing import compare_edits, freeze
+    from slm_weight_editing import compare_edits, freeze, paired, random_control
 
     compare_edits.add_parser(sub)
+    paired.add_parser(sub)
+    random_control.add_parser(sub)
     freeze.add_parser(sub)
     harness.add_parser(sub)
     from slm_weight_editing import (

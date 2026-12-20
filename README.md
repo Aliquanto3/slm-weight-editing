@@ -107,6 +107,22 @@ uv run slm-weight-editing compare-edits --original <orig> --edit-a <edition-a> -
 
 Les checkpoints sont des fichiers ou dossiers safetensors du même original (mêmes noms, formes et dtypes, sinon erreur et code 1). Le rapport Markdown et un JSON des chiffres (même nom, extension `.json`) donnent les tenseurs touchés (communs, propres à chacun, nombre et part des poids modifiés), le cosinus des deltas et celui de leurs directions principales (SVD, valeur absolue ; n/a pour un tenseur 1-D comme un biais ou une norme). Avec un ou deux `summary.json` de `slm-quality-bench`, il ajoute l'écart de score et de taux tronqué par piste et par catégorie, avec un intervalle à 95 % (Wilson, puis Newcombe pour l'écart, modèles traités comme indépendants). Un seul résumé contenant les deux modèles se sélectionne par `--tag-a` et `--tag-b`. Une piste ou catégorie présente dans un seul résumé est listée « absente de A » (ou de B). Le rapport ne reprend ni question, ni réponse, ni chemin.
 
+## Témoin aléatoire et test apparié
+
+```
+uv run slm-weight-editing random-control --diff <diff.json> --original <orig> --seed 1 \
+  [--mode same-support|rank1] --out models/temoins/s1-seed1
+uv run slm-weight-editing paired-test --scores-a <a>/scores/<modèle>.jsonl \
+  --scores-b <b>/scores/<modèle>.jsonl [--label-a original --label-b edite] \
+  [--summary-a <a>/summary.json --summary-b <b>/summary.json] [--out <fichier>.json]
+```
+
+`random-control` écrit un diff témoin (même format que le diff gelé, rejouable par `apply-diff`, accepté par `report-gguf --edit-diff`) : tenseur par tenseur, un delta aléatoire de même norme L2 que celui de l'édition. `same-support` (défaut) garde les mêmes éléments touchés avec des valeurs gaussiennes ; `rank1` met une direction de rang 1 sur le bloc de lignes et colonnes qui englobe les éléments touchés (tenseurs 2-D seulement ; le bloc peut dépasser le plafond de 10 % du gel). Le champ `control` du diff donne la graine, le sha256 du diff source, la norme visée et la norme obtenue par tenseur, et le nombre d'éléments que l'arrondi bf16 a laissés inchangés (ils sortent du diff). Refus (code 2) : `lm_head` détaché, original différent des sha256 « avant », sortie non vide. Les champs de séance du diff témoin sont neutres (budget nul, journal vide, `files_changed` vide) : aucun journal n'est inventé.
+
+`paired-test` apparie deux fichiers de scores du banc (`scores/<modèle>.jsonl`, lignes `qb.score/1`) par (question, piste, graine) et donne, par piste, un McNemar exact bilatéral sur le succès et sur la troncature et l'écart moyen de score (B − A) avec un IC 95 % par bootstrap apparié (2 000 tirages, graine 20261220). Limites : les unités sans succès (juge en attente) sont hors du test de succès, celles sans score hors de l'écart ; un `set.hash` différent entre les deux `summary.json` est refusé ; le JSON (`slm-weight-editing/paired-v1`) et son Markdown ne contiennent ni question, ni empreinte, ni chemin.
+
+Recommandation : mettre l'original, l'édité et les témoins dans la même campagne du banc ; il publie alors lui-même des tests appariés par catégorie, plus fins que cet outil global par piste.
+
 ## Séance d'édition : harnais à budget de lots
 
 Le harnais est la seule voie d'exécution du modèle pour l'agent éditeur (protocole dans `AGENTS.md`).
