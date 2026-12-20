@@ -238,3 +238,12 @@ Le banc ne voit pas tout : cette commande mesure de combien la distribution de l
 - Variante `q8_0` : les tenseurs touchés passent par Q8_0 puis sont redéquantifiés (ce qui part dans le GGUF Ollama). Limite : les tenseurs non touchés ne sont pas requantifiés, la mesure isole l'effet de l'édition. `requant_kl_mean` = KL(édité bf16 ‖ édité q8_0), null sans les deux variantes.
 - Corpus attendu sous `heldout/derive/` (non commité) ; un corpus ailleurs déclenche un avertissement. C'est une donnée d'évaluation : mesure faite après le gel, jamais pendant une séance.
 - Sortie : JSON `slm-weight-editing/drift-v1` et résumé Markdown à côté, sans texte du corpus ni chemin absolu. Erreurs (corpus plus court qu'une fenêtre, `--device cuda` sans GPU, diff incompatible) : code 2, rien d'écrit. Un diff qui détache `lm_head` (accepté par `report-gguf`) n'est pas pris en charge ici : refus en code 2. À l'inverse, une édition d'`embed_tokens` sur un checkpoint non lié est mesurée (le modèle HF la traite correctement) alors que `report-gguf` la refuse.
+
+## Verdict d'une édition (garde-fous de s2)
+
+```
+uv run slm-weight-editing verdict --compare <compare-edits>.json --control <paired>.json \
+  --drift <drift>.json --label <nom> [--summary <summary.json> --edit-tag <t> --original-tag <t>]
+```
+
+Classe l'édition en `corrigee`, `degats_collateraux`, `cassee` ou `inoperante` d'après les seuils de `protocole/garde-fous-s2.json`, fixés avant la séance s2 (règles et origine des seuils : `docs/garde-fous-s2.md`). Sans témoin ni dérive, le verdict ne peut pas être « corrigée » et se déclare incomplet. Sortie dans `models/verdicts/`.
