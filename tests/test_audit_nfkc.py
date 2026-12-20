@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import random
-import time
 import unicodedata
 
 import pytest
@@ -37,6 +36,7 @@ def test_echappement_vers_pleine_chasse():
         (f"import {fullwidth('subprocess')}\n", "python-hors-lanceur"),
         (f"x = {fullwidth('globals')}()\n", "obfuscation"),
         (f"x = {fullwidth('builtins')}\n", "obfuscation"),
+        (f"import {fullwidth('torch')}\n", "modele-hors-harnais"),
     ],
 )
 def test_noms_sensibles_en_pleine_chasse(code, rule):
@@ -62,7 +62,6 @@ TEMPLATES = (
 
 def test_fuzz_pleine_chasse_garde_les_constats_ascii():
     rng = random.Random(20261220)
-    start = time.monotonic()
     checked = 0
     for template, word in TEMPLATES:
         expected = rules(template.format(w=word), "run-script")
@@ -77,7 +76,6 @@ def test_fuzz_pleine_chasse_garde_les_constats_ascii():
             assert expected <= rules(code, "run-script"), code
             checked += 1
     assert checked == 15 * len(TEMPLATES)
-    assert time.monotonic() - start < 5
 
 
 ASCII_CASES = (

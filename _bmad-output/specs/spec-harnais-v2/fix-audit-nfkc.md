@@ -41,3 +41,21 @@ qu'ajouter des constats.
    `test_espace_lecture.py`, `test_audit_decode.py`.
 
 Tests : `tests/test_audit_nfkc.py`.
+
+## Revue
+
+### Passe 1 (2026-12-21, SHA revu f47017a, CI absente)
+
+Branche à jour de `origin/main` (aucun rebase), non poussée : pas de CI de branche. Tests du
+correctif échoués sur l'ancien code (8 sur 13), verts sur le nouveau ; garde-fous verts.
+
+- Nit, low, second avis 1 : test ASCII qui reprend la formule de `_variants`. Rejeté : il compare
+  à l'ancienne formule (critère 4, variantes inchangées) et les constats attendus sont écrits en dur.
+- Nit, low, second avis 2 : terme compact `torch` sous une graphie NFKC non testé. Corrigé : cas
+  ajouté au test paramétré (échoue sur l'ancien code).
+- Nit, low, second avis 3 : coût doublé sur un texte que NFKC change. Rejeté : effet accepté par la
+  spec, croissance linéaire mesurée (taille x4, temps x4,7 contre x4,4 en ASCII), et le crochet
+  refuse au-delà de son échéance.
+- Nit, low, revue : seuil de temps (5 s) dans le fuzz, sans objet de complexité (90 petits textes,
+  0,07 s). Corrigé : retiré, pour la stabilité sur les exécuteurs lents.
+- Complexité : 0 constat.
