@@ -61,3 +61,5 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 18:23 · 3.2 · fusion · PR #48 MERGED après CI verte des trois OS · 961d969
 - 2026-12-20 18:23 · run · décision · state.json étranger (tests e2e de hl2-h7) supprimé de %TEMP% sur accord d'Anaël ; durcissement de _is_under_session proposé en tâche à part · —
 - 2026-12-20 18:23 · run · release · version 0.3.0 préparée (PR d'état et de version) · —
+- 2026-12-20 18:37 · run · release · v0.3.0 taguée et publiée après CI verte de main (run 50657040233) · 7f19d75
+- 2026-12-20 18:37 · run · ménage · worktrees slm-wt-3-1, 3-2, 3-3 retirés, branches locales fusionnées supprimées ; fin du run (3.4 à 3.6 hors run, coût à valider par Anaël) · —
