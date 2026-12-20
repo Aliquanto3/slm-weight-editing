@@ -53,3 +53,4 @@ Au plus 2 stories en développement à la fois, chacune dans son worktree.
 - 2026-12-20 17:52 · 3.1 · fusion · PR #46 MERGED après CI verte des trois OS · 0cb4cae
 - 2026-12-20 17:59 · 3.3 · review · passe 1 : 2 medium (calcul float32, test CUDA isolé) et 4 low corrigés, 2 low écartés, aucun Important restant ; rebasée sur main après 3.1, PR #47 ouverte · 4410f99
 - 2026-12-20 17:59 · 3.2 · dev · lancé (worktree slm-wt-3-2, depuis main 0cb4cae) · —
+- 2026-12-20 18:04 · 3.3 · fusion · PR #47 MERGED après CI verte des trois OS · 17dd286
