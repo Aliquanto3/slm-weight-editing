@@ -29,7 +29,7 @@ La séance s1 est exploratoire : une partie de ses générations a échappé au 
 
 ### Reste à faire
 
-- **Témoins de s1 et du MIT** : générer un témoin aléatoire par édition, les passer au banc avec l'original dans la même campagne, puis rendre leur verdict. Une édition aléatoire de même taille fait déjà gagner 14 points sur MATH-500 chez Grover : le gain de s1 n'est attribuable à sa direction qu'après ce témoin.
+- **Témoins de s1 et du MIT** : générer un témoin aléatoire par édition, les passer au banc avec l'original dans la même campagne, puis rendre leur verdict. Chez Grover, une édition aléatoire de même taille fait déjà passer la base de 6 à 20 % sur 100 problèmes de MATH-500 : le gain de s1 n'est attribuable à sa direction qu'après ce témoin.
 - **Séance s2**, la première qui comptera pour le lot 1 : d'après la release v0.2.0 et la rétro de l'épic 2, elle demande encore un essai à blanc du crochet, le rejeu de l'audit sur la transcription de s1 et la vérification de `probe` en CUDA sur Qwen3.5. Puis la campagne du lot 1 au banc.
 - **Lot 2** : `qwen3.5:2b` et `minicpm5:2b`.
 

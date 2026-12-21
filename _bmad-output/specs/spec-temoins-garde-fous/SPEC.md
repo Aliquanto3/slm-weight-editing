@@ -19,7 +19,16 @@ Choix technique de l'orchestrateur : la significativité par catégorie vient du
 | 3.1 | 1 | `random-control`, `paired-test` | `random_control.py`, `paired.py`, `__init__.py`, tests, README |
 | 3.2 | 2 | `verdict` | `protocole/garde-fous-s2.json`, `docs/garde-fous-s2.md`, `verdict.py`, `__init__.py`, tests, README |
 | 3.3 | 3 | `drift` | `drift.py`, `__init__.py`, tests, README ; fiche `story-3-3-derive.md` |
-| 3.4 à 3.6 | 4 à 6 | — | fiches à écrire après la release v0.3.0 |
+| 3.4 | 4 | `math-eval` | `math_eval.py`, `paired.py` (schéma accepté), `__init__.py`, tests, README ; fiche `story-3-4-math-grover.md` |
+| 3.5 | 5 | `ablation-search` | `ablation_search.py`, `__init__.py`, tests, README ; fiche `story-3-5-ablation-mecanique.md` (à risque, dev Opus) |
+| 3.6 | 6 | `export-delta` | 3.6a reconnaissance sans code, puis `export_delta.py`, `__init__.py`, tests, `docs/weightbench.md` ; fiche `story-3-6-banc-public.md` (cible validée le 2026-12-21) |
+
+Fiches 3.4 à 3.6 écrites le 2026-12-21 après relecture des sources (code de Grover, OpenWSP, WeightBench). Écarts aux décisions du 2026-12-20, **validés par Anaël le 2026-12-21** (décisions 6 à 9) :
+
+- décision 4 : Grover ne prend pas « les 100 premiers » problèmes mais `random.Random(0).sample(ids, 100)` (son code) ; 3.4 suit le code, pour la comparabilité ;
+- piste 6 : OpenWSP n'a pas de tâche « réparer » et son harnais n'est pas publié ; 3.6 vise les tâches FIX « LOOP » de WeightBench (Qwen3.5-0.8B, boucles de raisonnement) ;
+- durée de 3.4 : 9 à 18 h estimées sur la tour pour cinq modèles (non mesuré, essai pilote prévu) ; téléchargement de MATH-500 et du test de GSM8K sous `heldout/grover/` autorisé à l'orchestrateur ;
+- 3.6a : installation de WeightBench dans WSL2 et téléchargement de ses modèles autorisés.
 
 ## Contrats partagés (fixés avant le code)
 
@@ -61,6 +70,29 @@ Convention : `diff = B − A` ; `only_a` = succès (ou troncature) chez A seulem
 ```
 
 `kl_mean` : KL(P_original ‖ P_édité) moyenne par token, en nats. `requant_kl_mean` : KL(P_édité_bf16 ‖ P_édité_q8_0), null sans variante q8_0.
+
+### Évaluation selon Grover (`math-eval`, 3.4) : `slm-weight-editing/math-eval-v1`
+
+```json
+{"schema": "slm-weight-editing/math-eval-v1", "label": "...", "dataset": "math500" | "gsm8k",
+ "subset": {"rule": "random.Random(0).sample", "n": 100, "ids_sha256": "..."},
+ "settings": {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 1.5,
+              "repeat_last_n": 32768, "max_tokens": 32768, "enable_thinking": true, "seed": "index"},
+ "server": {"build": "...", "model": "<nom de fichier>"},
+ "accuracy": 0.0, "ci_low": 0.0, "ci_high": 0.0, "truncated_rate": 0.0, "mean_tokens": 0.0}
+```
+
+Lignes par problème (`slm-weight-editing/math-score-v1`, acceptées par `paired-test`) : `question_hash` (sha256 de l'id), `track` (nom du jeu), `seed`, `status` (`ok` ou `truncated`), `score` (0 ou 1), `success`, `tokens`.
+
+### Recherche mécanique (`ablation-search`, 3.5) : `slm-weight-editing/ablation-search-v1`
+
+```json
+{"schema": "slm-weight-editing/ablation-search-v1", "session": "...", "seed": 1, "kl_max": 0.03,
+ "budget": {"lots": 25, "used": 25}, "lot_size": 128,
+ "trials": [{"n": 1, "params": {"center": 0, "half_width": 0, "alpha": 0.0, "columns": 0},
+             "truncated_rate": 0.0, "train_accuracy": 0.0, "kl_top20": 0.0, "feasible": true}],
+ "best": 1}
+```
 
 ## Garde-fous et verdict (3.2)
 
