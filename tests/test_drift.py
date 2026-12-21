@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import signal
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -284,13 +287,67 @@ def test_q8_variant_is_not_rounded_to_bf16_in_float32(tiny, tmp_path):
     assert ck["q8_0"][EMBED].dtype == torch.bfloat16
 
 
+SIGILL_CODES = {0xC000001D, -int(signal.SIGILL), 128 + int(signal.SIGILL)}
+
+
+def run_or_skip_on_sigill(cmd: list[str], timeout: float = 300) -> subprocess.CompletedProcess:
+    """Lance `cmd` ; instruction illégale du processeur -> saut lisible, autre échec -> échec.
+
+    Le noyau bf16 CPU de torch peut choisir des instructions (AVX512-BF16/AMX) annoncées mais
+    non exécutables par certains processeurs virtualisés de runner : le processus meurt alors
+    (Windows 0xC000001D, POSIX SIGILL) et tuerait toute la suite s'il tournait dans pytest.
+    """
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    if proc.returncode in SIGILL_CODES:
+        pytest.skip(
+            "instruction illégale du processeur du runner sur le calcul bf16 CPU "
+            f"(code de retour {proc.returncode})"
+        )
+    assert proc.returncode == 0, f"sous-processus en échec ({proc.returncode}):\n{proc.stderr}"
+    return proc
+
+
+_DRIFT_SCRIPT = (
+    "import json, sys\n"
+    "from slm_weight_editing import drift\n"
+    "tiny, diff, corpus = sys.argv[1:4]\n"
+    "res = drift.drift(tiny, diff, [corpus], window=16, max_windows=2, device='cpu',\n"
+    "                  compute_dtype='checkpoint')\n"
+    "print(json.dumps({'dtype': res['dtype'], 'kl_mean': res['variants'][0]['kl_mean']}))\n"
+)
+
+
+def test_sigill_subprocess_is_skipped():
+    code = (
+        "import os, signal, sys\n"
+        "if os.name == 'nt':\n"
+        "    import ctypes; ctypes.windll.kernel32.ExitProcess(0xC000001D)\n"
+        "os.kill(os.getpid(), signal.SIGILL)\n"
+    )
+    with pytest.raises(pytest.skip.Exception, match="instruction illégale"):
+        run_or_skip_on_sigill([sys.executable, "-c", code])
+
+
+def test_other_subprocess_failure_is_a_failure_with_stderr():
+    cmd = [sys.executable, "-c", "raise RuntimeError('boum-visible')"]
+    with pytest.raises(AssertionError, match="boum-visible"):
+        run_or_skip_on_sigill(cmd)
+
+
+def test_subprocess_success_returns_stdout():
+    proc = run_or_skip_on_sigill([sys.executable, "-c", "print('ok')"])
+    assert proc.stdout.strip() == "ok"
+
+
 def test_checkpoint_compute_dtype_keeps_bf16(tiny, corpus, tmp_path):
     diff = make_diff(tiny, tmp_path / "d9", {2: 0x3F80})
-    res = drift.drift(
-        tiny, diff, [str(corpus)], window=16, max_windows=2, device="cpu",
-        compute_dtype="checkpoint",
-    )  # fmt: skip
-    assert res["dtype"] == "bfloat16" and res["variants"][0]["kl_mean"] > 0
+    # La passe avant bf16 tourne en sous-processus : un SIGILL du runner ne tue pas la suite.
+    proc = run_or_skip_on_sigill(
+        [sys.executable, "-c", _DRIFT_SCRIPT, str(tiny), str(diff), str(corpus)]
+    )
+    res = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert res["dtype"] == "bfloat16" and res["kl_mean"] > 0
+    # Rejet avant tout calcul (aucune passe avant) : reste dans le processus pytest.
     with pytest.raises(drift.DriftError, match="--compute-dtype"):
         drift.drift(tiny, diff, [str(corpus)], window=16, device="cpu", compute_dtype="fp8")
 
