@@ -1237,6 +1237,89 @@ _DYNAMIC_EXEC = re.compile(
     re.MULTILINE,
 )
 
+# Appel de programme par `os` (ou ses modules natifs `posix`, `nt`) hors de la forme pointée
+# littérale : import du nom, alias du module, espaces ou continuation autour du point, module
+# transmis comme valeur, `attrgetter`/`methodcaller`. Textuel (fragments d'Edit) puis AST
+# (texte analysable). Choix assumés : une ligne `from os import system` dans une docstring est
+# signalée, et `from os import *` l'est toujours.
+_OS_MODULES = frozenset({"os", "posix", "nt"})
+_OS_CALL = r"(?:system|popen|startfile|posix_spawnp?|spawn\w*|exec\w*)"
+_OS_CALL_NAME = re.compile(_OS_CALL)
+# Séparateur autour du point : espaces, puis au plus une fin de ligne (continuation `\` ou ligne
+# suivante entre parenthèses). Pas de quantificateurs imbriqués : temps linéaire.
+_SEP = r"[ \t]*(?:\\?\r?\n[ \t]*)?"
+_OS_DOTTED = re.compile(rf"(?<!\w)(\w+){_SEP}\.{_SEP}({_OS_CALL})\b")
+_OS_ALIAS = re.compile(r"(?<!\w)(?:os|posix|nt)[ \t]+as[ \t]+(\w+)")
+# Liste importée : entre parenthèses (bornée, temps linéaire), sinon jusqu'à la fin d'instruction.
+_OS_FROM = re.compile(
+    rf"\bfrom[ \t]+(?:os|posix|nt)[ \t]+import{_SEP}(\([^)]{{0,4000}}\)?|[^\n;#]*)"
+)
+_OS_FROM_NAME = re.compile(rf"\*|\b{_OS_CALL}\b")
+_OS_GETTER = re.compile(r"\b(?:attrgetter|methodcaller)[ \t]*\(([^)]{0,500})")
+_OS_GETTER_NAME = re.compile(rf"[\"'.]{_OS_CALL}[\"']")
+_OS_WORD = re.compile(r"\b(?:os|posix|nt)\b")
+# Modules qui lancent un programme sans passer par `os` (`_ctypes` : `\bctypes\b` ne le voit pas ;
+# `pydoc` : ses pagers lancent une commande).
+_LAUNCHER_MODULE = re.compile(r"\b(?:_winapi|webbrowser|_ctypes|pydoc)\b")
+
+
+def _os_call_ast(tree: ast.AST) -> str | None:
+    """Arbre : import d'une fonction de lancement, `module.fonction`, module transmis en valeur."""
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _OS_MODULES:
+            for alias in node.names:
+                if alias.name == "*" or _OS_CALL_NAME.fullmatch(alias.name):
+                    return f"from {node.module} import {alias.name}"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname is None and alias.name.split(".")[0] in _OS_MODULES:
+                    bound.add(alias.name.split(".")[0])
+                elif alias.asname is not None and alias.name in _OS_MODULES:
+                    bound.add(alias.asname)
+    values: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            values.add(id(node.value))
+            name = node.value.id
+            if (name in bound or name in _OS_MODULES) and _OS_CALL_NAME.fullmatch(node.attr):
+                return f"{name}.{node.attr}"
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and node.id in bound
+            and id(node) not in values
+        ):
+            return f"{node.id} (module en valeur)"
+    return None
+
+
+def _os_call(variant: str) -> str | None:
+    """Accès à une fonction qui lance un programme, sous une forme que le motif pointé rate."""
+    aliases = set(_OS_MODULES)
+    aliases.update(m.group(1) for m in _OS_ALIAS.finditer(variant))
+    for m in _OS_DOTTED.finditer(variant):
+        if m.group(1) in aliases:
+            return m.group(0)
+    for m in _OS_FROM.finditer(variant):
+        if _OS_FROM_NAME.search(m.group(1)):
+            return m.group(0)
+    for m in _OS_GETTER.finditer(variant):
+        if _OS_GETTER_NAME.search(m.group(1)):
+            return m.group(0)
+    m = _LAUNCHER_MODULE.search(variant)
+    if m:
+        return m.group(0)
+    # Analyse AST seulement si un module visé est nommé (coût du parcours sur les gros textes).
+    if not _OS_WORD.search(variant):
+        return None
+    for tree in _parse_trees(variant):
+        found = _os_call_ast(tree)
+        if found:
+            return found
+    return None
+
 
 def check_code_content(content: str, tool: str) -> list[tuple[str, str]]:
     """Code écrit par l'agent (outil d'écriture ou copie de script) : motifs et liens."""
@@ -1249,6 +1332,10 @@ def check_code_content(content: str, tool: str) -> list[tuple[str, str]]:
         m = re.search(r"\bsubprocess\b|\bos\.(?:system|popen|spawn\w*|exec\w*)\b", variant)
         if m:
             found.append(("python-hors-lanceur", f"« {m.group(0)} »"))
+        else:
+            hit = _os_call(variant)
+            if hit:
+                found.append(("python-hors-lanceur", f"« {' '.join(hit.split())[:60]} »"))
         m = re.search(
             r"getattr\s*\(\s*(?:__builtins__|builtins)|\brunpy\b|\b__builtins__\b", variant
         )
