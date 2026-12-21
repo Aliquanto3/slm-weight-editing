@@ -1,6 +1,6 @@
 # Story 3.6 — Se situer sur un banc public : WeightBench, tâches FIX « LOOP »
 
-Piste 6 de la veille. Taille M/L. **Changement de cible à valider par Anaël** : la piste visait les tâches « réparer » d'OpenWSP, qui n'existent pas (relevé du 2026-12-21, ci-dessous). La fiche propose WeightBench, dont quatre tâches portent sur le défaut même du lot 1.
+Piste 6 de la veille. Taille M/L. **Changement de cible validé par Anaël le 2026-12-21** : la piste visait les tâches « réparer » d'OpenWSP, qui n'existent pas (relevé du 2026-12-21, ci-dessous). La fiche propose WeightBench, dont quatre tâches portent sur le défaut même du lot 1.
 
 ## Pourquoi pas OpenWSP (relevé du 2026-12-21)
 
@@ -29,7 +29,7 @@ Dans WSL2 Ubuntu, sur la tour : installer WeightBench à un commit épinglé (`s
 2. peut-on noter un ΔW fourni hors d'un run d'agent (`weightbench run` ou `score_from_ledger` sur une soumission externe) ? Sinon, la phase B seule reste ;
 3. VRAM et durée de la notation d'une soumission sur la RTX 3050.
 
-Accord d'Anaël requis avant : installation dans WSL2, téléchargement des modèles, usage du GPU.
+Installation dans WSL2 et téléchargement des modèles autorisés par Anaël le 2026-12-21 ; l'usage du GPU se cale avec ses campagnes.
 
 ### 3.6b — Export et notation de nos éditions (code, si 3.6a le permet)
 

@@ -11,7 +11,7 @@ Donner à chaque édition (original, MIT, s1, témoins, puis s2 et l'ablation 3.
 Source : dépôt `ajaygrover/weight-space-programming-stacking` (code MIT), `scripts/run_llama_eval.py`, `scripts/eval.py`, `runners/lane.sh`, et le billet. Préprint non relu par des pairs.
 
 - **Jeux** : `HuggingFaceH4/MATH-500` split `test` (id = `unique_id`) ; `openai/gsm8k` config `main` split `test` (réponse = texte après `####`, virgules retirées).
-- **Sous-ensemble** : 100 ids par jeu, `random.Random(0).sample(ids, 100)`, ordre d'origine conservé. Le billet écrit « first 100 », mais le code fait ce tirage : **on suit le code** (écart à la décision 4 du 2026-12-20, qui disait « 100 premiers », consigné ici ; l'intention était la comparabilité).
+- **Sous-ensemble** : 100 ids par jeu, `random.Random(0).sample(ids, 100)`, ordre d'origine conservé. Le billet écrit « first 100 », mais le code fait ce tirage : **on suit le code** (écart à la décision 4 du 2026-12-20, qui disait « 100 premiers », validé par Anaël le 2026-12-21).
 - **Message** : un seul message utilisateur, `problème + "\n" + "Please reason step by step, and put your final answer within \\boxed{}."`, pour les deux jeux ; pas de message système ; gabarit du GGUF (`--jinja`), `chat_template_kwargs: {"enable_thinking": true}`.
 - **Serveur** : llama.cpp `llama-server` (build b11960 cité par Grover), GGUF **bf16**, `-ngl 99 -fa on --jinja --reasoning-format none --no-webui`, contexte `np × (32768 + 1024)`.
 - **Requête** : `POST /v1/chat/completions`, `temperature 0.6`, `top_p 0.95`, `top_k 20`, `presence_penalty 1.5`, `repeat_last_n 32768`, `max_tokens 32768`, `seed` = indice du problème dans le sous-ensemble (0 à 99), identique pour tous les modèles. Une génération par problème.
@@ -33,11 +33,11 @@ Source : dépôt `ajaygrover/weight-space-programming-stacking` (code MIT), `scr
 
 ## Préparation (hors commande, documentée au README)
 
-1. Données : téléchargement de MATH-500 et du test de GSM8K sous `heldout/grover/` par l'orchestrateur, **après accord d'Anaël** (la décision 3 n'autorise que le corpus de dérive).
+1. Données : téléchargement de MATH-500 et du test de GSM8K sous `heldout/grover/` par l'orchestrateur (autorisé par Anaël le 2026-12-21).
 2. GGUF bf16 par édition : `apply-diff` (original + diff, ou diff témoin) vers un checkpoint, puis `convert_hf_to_gguf.py --outtype bf16` de llama.cpp ; sha256 du GGUF consigné. Aucune exécution de modèle.
 3. Essai pilote (Anaël) : 10 problèmes de MATH-500 sur l'original, pour mesurer le débit réel avant la campagne.
 
-## Durée et coût (à valider par Anaël avant lancement)
+## Durée et coût (estimation validée par Anaël le 2026-12-21, à confirmer par le pilote)
 
 Totaux de Grover sur MATH-500 : ~23 000 tokens par problème pour le MIT, ~16 000 pour l'empilement ; la base est tronquée à 32 768 dans plus de 90 % des cas. Estimation grossière, non mesurée : 3 à 5 M de tokens par modèle pour 100 + 100 problèmes, ~20 M pour cinq modèles (original, MIT, s1, deux témoins), soit **9 à 18 h** sur la tour RTX 3050 à 300 à 600 tokens/s cumulés. Coût en euros : électricité seulement. Le pilote remplace cette estimation.
 

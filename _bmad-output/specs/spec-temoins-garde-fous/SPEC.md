@@ -21,13 +21,14 @@ Choix technique de l'orchestrateur : la significativité par catégorie vient du
 | 3.3 | 3 | `drift` | `drift.py`, `__init__.py`, tests, README ; fiche `story-3-3-derive.md` |
 | 3.4 | 4 | `math-eval` | `math_eval.py`, `paired.py` (schéma accepté), `__init__.py`, tests, README ; fiche `story-3-4-math-grover.md` |
 | 3.5 | 5 | `ablation-search` | `ablation_search.py`, `__init__.py`, tests, README ; fiche `story-3-5-ablation-mecanique.md` (à risque, dev Opus) |
-| 3.6 | 6 | `export-delta` | 3.6a reconnaissance sans code, puis `export_delta.py`, `__init__.py`, tests, `docs/weightbench.md` ; fiche `story-3-6-banc-public.md` (cible à valider) |
+| 3.6 | 6 | `export-delta` | 3.6a reconnaissance sans code, puis `export_delta.py`, `__init__.py`, tests, `docs/weightbench.md` ; fiche `story-3-6-banc-public.md` (cible validée le 2026-12-21) |
 
-Fiches 3.4 à 3.6 écrites le 2026-12-21 après relecture des sources (code de Grover, OpenWSP, WeightBench). Écarts aux décisions du 2026-12-20, à confirmer par Anaël :
+Fiches 3.4 à 3.6 écrites le 2026-12-21 après relecture des sources (code de Grover, OpenWSP, WeightBench). Écarts aux décisions du 2026-12-20, **validés par Anaël le 2026-12-21** (décisions 6 à 9) :
 
 - décision 4 : Grover ne prend pas « les 100 premiers » problèmes mais `random.Random(0).sample(ids, 100)` (son code) ; 3.4 suit le code, pour la comparabilité ;
 - piste 6 : OpenWSP n'a pas de tâche « réparer » et son harnais n'est pas publié ; 3.6 vise les tâches FIX « LOOP » de WeightBench (Qwen3.5-0.8B, boucles de raisonnement) ;
-- durée de 3.4 : 9 à 18 h estimées sur la tour pour cinq modèles (non mesuré, essai pilote prévu) ; téléchargement de MATH-500 et du test de GSM8K sous `heldout/grover/` à autoriser.
+- durée de 3.4 : 9 à 18 h estimées sur la tour pour cinq modèles (non mesuré, essai pilote prévu) ; téléchargement de MATH-500 et du test de GSM8K sous `heldout/grover/` autorisé à l'orchestrateur ;
+- 3.6a : installation de WeightBench dans WSL2 et téléchargement de ses modèles autorisés.
 
 ## Contrats partagés (fixés avant le code)
 
