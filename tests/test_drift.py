@@ -297,7 +297,12 @@ def run_or_skip_on_sigill(cmd: list[str], timeout: float = 300) -> subprocess.Co
     non exécutables par certains processeurs virtualisés de runner : le processus meurt alors
     (Windows 0xC000001D, POSIX SIGILL) et tuerait toute la suite s'il tournait dans pytest.
     """
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    # utf-8 + replace : un octet non décodable dans stderr (cp1252 sous Windows) ne doit pas
+    # masquer le vrai diagnostic par un UnicodeDecodeError.
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, check=False,
+    )  # fmt: skip
     if proc.returncode in SIGILL_CODES:
         pytest.skip(
             "instruction illégale du processeur du runner sur le calcul bf16 CPU "
@@ -322,6 +327,7 @@ def test_sigill_subprocess_is_skipped():
         "import os, signal, sys\n"
         "if os.name == 'nt':\n"
         "    import ctypes; ctypes.windll.kernel32.ExitProcess(0xC000001D)\n"
+        "import resource; resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
         "os.kill(os.getpid(), signal.SIGILL)\n"
     )
     with pytest.raises(pytest.skip.Exception, match="instruction illégale"):
