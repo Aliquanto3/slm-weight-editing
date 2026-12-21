@@ -73,12 +73,34 @@ DETECTED = {
     "pydoc": 'import pydoc\npydoc.pipepager("x", "ls")\n',
     "pydoc-from": "from pydoc import pager\n",
     "pydoc-pointe": 'pydoc.tempfilepager("x", "ls")\n',
+    "posixsubprocess": "import _posixsubprocess\n",
+    "tkinter": 'import tkinter\ntkinter.Tcl().call("exec", "ls")\n',
+    "set-executable": 'import multiprocessing as mp\nmp.set_executable("/bin/sh")\n',
+    "spawnv-passfds": 'from multiprocessing import util\nutil.spawnv_passfds("/bin/sh", [], ())\n',
+    "get-command-stdout": 'import uuid\nuuid._get_command_stdout("ls")\n',
+    # `os` atteint comme attribut d'un autre module.
+    "attribut-os-valeur": 'import shutil\nm = shutil.os\nm.system("ls")\n',
+    "attribut-os-prive": 'import tempfile\ntempfile._os.system("ls")\n',
+    "from-attribut-os-prive": 'from tempfile import _os as m\nm.system("ls")\n',
 }
 
 
 @pytest.mark.parametrize("name", sorted(DETECTED))
 def test_forme_detectee(name):
     assert RULE in rules(DETECTED[name])
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import gc\nmods = gc.get_objects()\n",
+        "from gc import get_referrers\n",
+        "import gc as g\ng.get_referents(x)\n",
+    ],
+)
+def test_parcours_du_tas_signale(code):
+    """Le ramasse-miettes rend tout objet vivant, `os` compris, sans le nommer."""
+    assert "obfuscation" in rules(code)
 
 
 @pytest.mark.parametrize("tool", ["Write", "Edit", "run-script"])
@@ -136,6 +158,12 @@ NOT_DETECTED = {
     "nt-variable": "nt = 3\nprint(nt)\n",
     "attrgetter-sur": 'f = operator.attrgetter("shape")\n',
     "from-os-alias-sur": "from os import path as p\n",
+    "attrgetter-execute": 'f = operator.attrgetter("execute")\n',
+    "methodcaller-execute": 'f = operator.methodcaller("execute", "q")\n',
+    "alias-executable": "import os as o\nx = o.executable\n",
+    "from-os-nom-proche": "from os import spawnable, executor\n",
+    "attribut-os-chemin": 'import shutil\nshutil.os.path.join("a")\n',
+    "gc-collect": "import gc\ngc.collect()\n",
 }
 
 
