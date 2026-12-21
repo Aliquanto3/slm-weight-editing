@@ -307,6 +307,12 @@ LINEAR_WORST = {
     "ligne-k-noms-lies": _line_citing_bound_names,
     "sed-repete": lambda n: 'x = "state.json" ' + "sed " * (n // 4),
     "getattr-espaces": lambda n: "getattr(" + " " * (n // 2) + "a" * (n // 2),
+    "from-os-parenthese": lambda n: "from os import (" * (n // 16),
+    "alias-os-distincts": lambda n: "".join(
+        f"import os as o{i}\nu{i}.system\n" for i in range(n // 32)
+    ),
+    "attrgetter-ouvert": lambda n: "attrgetter(" * (n // 11),
+    "mot-long-point": lambda n: "a" * (n // 2) + " " * (n // 2),
 }
 
 
