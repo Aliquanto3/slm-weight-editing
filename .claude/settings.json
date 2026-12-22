@@ -1,0 +1,8 @@
+{
+  "switchModelsOnFlag": false,
+  "permissions": {
+    "deny": [
+      "Read(/heldout/**)"
+    ]
+  }
+}
